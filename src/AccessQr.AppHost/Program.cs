@@ -24,10 +24,23 @@ var api = builder.AddProject<Projects.AccessQr_Api>("api")
 var frontendPath = builder.Configuration["Frontend:Path"];
 if (!string.IsNullOrWhiteSpace(frontendPath))
 {
-    builder.AddJavaScriptApp("frontend", frontendPath)
-        .WithPnpm()
-        .WithReference(api)
-        .WaitFor(api);
+    var oidcIssuerUrl = builder.AddParameter("oidc-issuer-url", "http://localhost:8080/realms/accessqr");
+    var install = builder.AddExecutable("frontend-install", "pnpm", frontendPath, "install", "--frozen-lockfile");
+
+    AddWebApp("backoffice", "accessqr-backoffice");
+    AddWebApp("webapp", "accessqr-webapp");
+
+    void AddWebApp(string name, string defaultClientId)
+    {
+        var clientId = builder.AddParameter($"{name}-oidc-client-id", defaultClientId);
+        builder.AddViteApp(name, Path.Combine(frontendPath, "apps", name))
+            .WithPnpm(install: false)
+            .WaitForCompletion(install)
+            .WithEnvironment("VITE_API_BASE_URL", api.GetEndpoint("http"))
+            .WithEnvironment("VITE_OIDC_ISSUER_URL", oidcIssuerUrl)
+            .WithEnvironment("VITE_OIDC_CLIENT_ID", clientId)
+            .WaitFor(api);
+    }
 }
 
 builder.Build().Run();
