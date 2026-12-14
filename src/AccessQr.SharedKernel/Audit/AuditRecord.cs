@@ -8,7 +8,6 @@ public sealed class AuditRecord : Entity
 
     internal AuditRecord(AuditChange change, DateTimeOffset occurredAtUtc)
     {
-        Id = Guid.NewGuid();
         Actor = change.Actor;
         Action = change.Action;
         EntityType = change.EntityType;

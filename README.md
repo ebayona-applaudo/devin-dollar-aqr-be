@@ -51,3 +51,9 @@ ConnectionStrings__accessqr='Server=localhost;Database=accessqr;Integrated Secur
 ```
 
 Use the corresponding module project and context for other modules. Each context uses its own schema and migration history table. The blank modules have no business tables until their feature tickets add them.
+
+## Entity keys and business codes
+
+Domain entities inherit from `Entity`, which assigns a UUID v7 before persistence. Keys sort by creation order within a process when compared as .NET GUIDs. SQL Server uses a different sort order for `uniqueidentifier`; sort by an explicit creation timestamp in database queries that need chronological order.
+
+The shared `BusinessCodeDbContext` migration provisions the global SQL Server sequences in the `identifiers` schema. Inject `IBusinessCodeGenerator` to allocate a code once at record creation; for requests, pass the creation timestamp, whose UTC year becomes part of the code without resetting the sequence. SQL Server can leave gaps on failure or rollback. Features that add coded tables should enforce uniqueness with a unique index and allocate any seed codes from the same sequence (or restart it above the highest seeded number).
