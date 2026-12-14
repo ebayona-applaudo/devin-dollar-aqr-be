@@ -53,19 +53,20 @@ if (!string.IsNullOrWhiteSpace(frontendPath))
     var oidcIssuerUrl = AddParameterWithDefault("oidc-issuer-url", "http://localhost:8080/realms/accessqr");
     var install = builder.AddExecutable("frontend-install", "pnpm", frontendPath, "install", "--frozen-lockfile");
 
-    AddWebApp("backoffice", "accessqr-backoffice");
-    AddWebApp("webapp", "accessqr-webapp");
+    AddWebApp("backoffice", "accessqr-backoffice", 0);
+    AddWebApp("webapp", "accessqr-webapp", 1);
 
-    void AddWebApp(string name, string defaultClientId)
+    void AddWebApp(string name, string defaultClientId, int corsOriginIndex)
     {
         var clientId = AddParameterWithDefault($"{name}-oidc-client-id", defaultClientId);
-        builder.AddViteApp(name, Path.Combine(frontendPath, "apps", name))
+        var webApp = builder.AddViteApp(name, Path.Combine(frontendPath, "apps", name))
             .WithPnpm(install: false)
             .WaitForCompletion(install)
             .WithEnvironment("VITE_API_BASE_URL", api.GetEndpoint("http"))
             .WithEnvironment("VITE_OIDC_ISSUER_URL", oidcIssuerUrl)
             .WithEnvironment("VITE_OIDC_CLIENT_ID", clientId)
             .WaitFor(api);
+        api.WithEnvironment($"Cors__AllowedOrigins__{corsOriginIndex}", webApp.GetEndpoint("http"));
     }
 
     IResourceBuilder<ParameterResource> AddParameterWithDefault(string name, string defaultValue) =>
