@@ -49,7 +49,12 @@ public sealed class SmtpNotificationSender(IOptions<SmtpOptions> configured)
         {
             return "SMTP_REJECTED";
         }
-        catch (MailKit.Security.AuthenticationException)
+        catch (NotSupportedException)
+        {
+            return "SMTP_CAPABILITY_UNSUPPORTED";
+        }
+        catch (Exception exception) when (exception is MailKit.Security.AuthenticationException
+            or MailKit.Security.SaslException or System.Security.Authentication.AuthenticationException)
         {
             return "SMTP_AUTHENTICATION_FAILED";
         }

@@ -215,6 +215,31 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
         Assert.Empty(await FindMailAsync(request.Recipient.Address!));
     }
 
+    [Theory]
+    [InlineData("StartTls", "")]
+    [InlineData("None", "relay-user")]
+    public async Task Send_now_records_when_the_relay_does_not_support_required_security(string security, string username)
+    {
+        const string reason = "SMTP_CAPABILITY_UNSUPPORTED";
+        var settings = Settings();
+        settings["Smtp:Security"] = security;
+        settings["Smtp:Username"] = username;
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: settings);
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await SeedTemplateAsync(db, NotificationType.VisitorQrCode);
+        var request = Request(NotificationType.VisitorQrCode);
+
+        var result = await scope.ServiceProvider.GetRequiredService<NotificationService>().SendNowAsync(request);
+
+        Assert.Equal(NotificationStatus.PermanentlyFailed, result.Status);
+        Assert.Equal(reason, result.Reason);
+        Assert.Equal(NotificationStatus.PermanentlyFailed, await ReadStatusAsync(db, result.Id));
+        Assert.Equal(reason, (await db.Attempts.SingleAsync(a => a.NotificationId == result.Id)).Error);
+        Assert.Equal(["NOTIFICATION_ENQUEUED", "NOTIFICATION_FAILED"], await ReadAuditAsync(scope.ServiceProvider, result.Id));
+        Assert.Empty(await FindMailAsync(request.Recipient.Address!));
+    }
+
     private Dictionary<string, string?> Settings() => new()
     {
         ["Smtp:Host"] = fixtures.Keycloak.MailpitHost,
