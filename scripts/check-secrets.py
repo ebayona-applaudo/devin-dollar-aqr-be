@@ -11,11 +11,12 @@ CONNECTION_PASSWORD = re.compile(
     re.IGNORECASE,
 )
 JSON_COMMENT = r"//[^\n]*|/\*[\s\S]*?\*/"
-JSON_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|' + JSON_COMMENT)
+JSON_TOKEN = re.compile(
+    rf'(?P<string>"(?:[^"\\]|\\.)*")|{JSON_COMMENT}|[{{}}\[\]]|'
+    r"(?P<number>-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)|true|false|null"
+)
 JSON_GAP = rf"\s*(?:(?:{JSON_COMMENT})\s*)*"
 JSON_VALUE = re.compile(rf"{JSON_GAP}:{JSON_GAP}")
-JSON_NON_SECRET = re.compile(r"(?:true|false|null)\b")
-JSON_DECODER = json.JSONDecoder()
 ENV_ASSIGNMENT = re.compile(
     r"""\s*(?:export\s+)?([\w.-]+)\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*'|[^#]*?)\s*(?:#.*)?"""
 )
@@ -46,24 +47,30 @@ def env_violations(source):
 
 
 def json_violations(source):
+    containers = []
+    secret_key = False
     for token in JSON_TOKEN.finditer(source):
-        if not token[0].startswith('"'):
+        raw = token[0]
+        if raw.startswith("/"):
             continue
-        value = json.loads(token[0])
-        assignment = JSON_VALUE.match(source, token.end())
-        if assignment:
-            if not SECRET_KEY.search(value) or value.lower().endswith("policy"):
+        secret_value = secret_key or (bool(containers) and containers[-1])
+        secret_key = False
+        if raw == "[":
+            containers.append(secret_value)
+        elif raw == "{":
+            containers.append(False)
+        elif raw in ("]", "}"):
+            if containers:
+                containers.pop()
+        elif token.lastgroup == "string":
+            value = json.loads(raw)
+            if JSON_VALUE.match(source, token.end()):
+                secret_key = bool(SECRET_KEY.search(value)) and not value.lower().endswith("policy")
                 continue
-            start = assignment.end()
-            if source.startswith(("[", "{"), start) or JSON_NON_SECRET.match(source, start):
-                continue
-            if source.startswith('"', start):
-                configured, _ = JSON_DECODER.raw_decode(source, start)
-                if not literal(configured):
-                    continue
-        elif not connection_password(value):
-            continue
-        yield source.count("\n", 0, token.start()) + 1
+            if (secret_value and literal(value)) or connection_password(value):
+                yield source.count("\n", 0, token.start()) + 1
+        elif token.lastgroup == "number" and secret_value:
+            yield source.count("\n", 0, token.start()) + 1
 
 
 result = subprocess.run(

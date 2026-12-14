@@ -46,6 +46,8 @@ expect_success appsettings-containers.sample.json appsettings.ContainersSelfTest
 expect_failure appsettings.sample.json appsettings.SelfTest.json secrets
 expect_failure appsettings-pwd.sample.json appsettings.PwdSelfTest.json secrets
 expect_failure appsettings-number.sample.json appsettings.NumberSelfTest.json secrets
+expect_failure appsettings-array-string.sample.json appsettings.ArrayStringSelfTest.json secrets
+expect_failure appsettings-array-number.sample.json appsettings.ArrayNumberSelfTest.json secrets
 expect_failure env.sample .env secrets
 expect_failure realm.sample.json keycloak/selftest-realm.json secrets
 expect_failure Utc.cs src/SelfTest/Utc.cs utc
