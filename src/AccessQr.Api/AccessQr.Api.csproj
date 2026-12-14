@@ -4,6 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../AccessQr.ServiceDefaults/AccessQr.ServiceDefaults.csproj" />
+    <ProjectReference Include="../AccessQr.CorporateDirectory/AccessQr.CorporateDirectory.csproj" />
     <ProjectReference Include="../Modules/AccessQr.IdentityAccess/AccessQr.IdentityAccess.csproj" />
     <ProjectReference Include="../Modules/AccessQr.Catalogs/AccessQr.Catalogs.csproj" />
     <ProjectReference Include="../Modules/AccessQr.People/AccessQr.People.csproj" />
@@ -19,5 +20,9 @@
     <PackageReference Include="WolverineFx.RuntimeCompilation" />
     <PackageReference Include="WolverineFx.SqlServer" />
     <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="../../seed/directory-users.json" Link="seed/directory-users.json"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
   </ItemGroup>
 </Project>
