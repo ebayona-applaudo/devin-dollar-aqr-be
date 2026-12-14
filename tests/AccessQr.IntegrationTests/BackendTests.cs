@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using AccessQr.Audit.Persistence;
+using AccessQr.IdentityAccess.Persistence;
 using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.Errors;
 using AccessQr.SharedKernel.Persistence;
@@ -83,13 +84,16 @@ public sealed class BackendTests(BackendFixtures sql)
         await using var app = await BackendHost.StartAsync(sql.NewDatabase());
         var codes = app.Services.GetRequiredService<IBusinessCodeGenerator>();
         var createdAt = new DateTimeOffset(2026, 12, 31, 23, 59, 0, TimeSpan.Zero);
+        await using var scope = app.Services.CreateAsyncScope();
+        var seededUserCodes = await scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>().Users
+            .CountAsync(user => user.BusinessCode != null);
 
         for (var number = 1; number <= 5; number++)
             Assert.Equal($"ED-{number:D3}", await codes.NextAsync(BusinessCodeKind.Building));
 
         Assert.Equal("ANF-001", await codes.NextAsync(BusinessCodeKind.ExternalHost));
         Assert.Equal("ED-006", await codes.NextAsync(BusinessCodeKind.Building));
-        Assert.Equal("1001", await codes.NextAsync(BusinessCodeKind.BackofficeUser));
+        Assert.Equal($"{1001 + seededUserCodes}", await codes.NextAsync(BusinessCodeKind.BackofficeUser));
         Assert.Equal("ADM-001", await codes.NextAsync(BusinessCodeKind.BuildingAdministrator));
         Assert.Equal("SOL-2026-001", await codes.NextAsync(BusinessCodeKind.Request, createdAt));
         Assert.Equal("SOL-2027-002", await codes.NextAsync(BusinessCodeKind.Request, createdAt.AddMinutes(1)));
