@@ -14,7 +14,8 @@ using Xunit;
 
 namespace AccessQr.IntegrationTests;
 
-public sealed class BackendTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
+[Collection(BackendCollection.Name)]
+public sealed class BackendTests(BackendFixtures sql)
 {
     [Fact]
     public async Task Migrations_apply_in_distinct_schemas()

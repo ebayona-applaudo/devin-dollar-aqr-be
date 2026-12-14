@@ -7,7 +7,8 @@ using Xunit;
 
 namespace AccessQr.IntegrationTests;
 
-public sealed class CorporateDirectoryTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
+[Collection(BackendCollection.Name)]
+public sealed class CorporateDirectoryTests(BackendFixtures sql)
 {
     [Fact]
     public async Task Fake_provider_resolves_the_port_to_the_seeded_fake_directory()

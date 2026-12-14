@@ -19,6 +19,7 @@ public sealed class AppHostTests
         await app.StartAsync(token);
         await Task.WhenAll(new[] { "sql", "storage", "mailpit", "api" }
             .Select(name => app.ResourceNotifications.WaitForResourceHealthyAsync(name, token)));
+        Assert.Equal("https", app.GetEndpoint("hikcentral-mock", "https").Scheme);
 
         using var client = app.CreateHttpClient("api", "http");
         using var response = await client.GetAsync("/health", token);

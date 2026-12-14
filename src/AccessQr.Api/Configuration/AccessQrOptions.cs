@@ -17,6 +17,11 @@ public sealed class HikCentralOptions
 {
     public const string Section = "HikCentral";
 
+    public Uri? BaseUrl { get; init; }
+    public string AppKey { get; init; } = string.Empty;
+    public string AppSecret { get; init; } = string.Empty;
+    public string UserId { get; init; } = string.Empty;
+    public bool TrustDevelopmentCertificate { get; init; }
     public TimeOnly ProfileSyncUtc { get; init; }
     public TimeOnly ChangeMonitoringUtc { get; init; }
     public TimeSpan CallTimeout { get; init; }
