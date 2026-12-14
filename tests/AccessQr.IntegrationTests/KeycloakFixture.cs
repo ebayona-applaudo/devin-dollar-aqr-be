@@ -130,6 +130,12 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
         string? idpHint = null, string clientId = BackofficeClient)
     {
         using var browser = new KeycloakBrowser();
+        return await SignInAsync(browser, email, password, otpSecret, idpHint, clientId);
+    }
+
+    internal async Task<SignInAttempt> SignInAsync(KeycloakBrowser browser, string email, string password,
+        string? otpSecret, string? idpHint = null, string clientId = BackofficeClient)
+    {
         var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
         var query = new Dictionary<string, string?>
         {
@@ -165,7 +171,11 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
             }));
         response.EnsureSuccessStatusCode();
         var tokens = await response.Content.ReadFromJsonAsync<JsonElement>();
-        return new SignInAttempt(tokens.GetProperty("access_token").GetString(), step.Page);
+        return new SignInAttempt(tokens.GetProperty("access_token").GetString(), step.Page)
+        {
+            IdToken = tokens.GetProperty("id_token").GetString(),
+            RefreshToken = tokens.GetProperty("refresh_token").GetString()
+        };
     }
 
     public static JsonElement Claims(string accessToken)
@@ -201,6 +211,8 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
 
 public sealed record SignInAttempt(string? AccessToken, string Page)
 {
+    internal string? IdToken { get; init; }
+    internal string? RefreshToken { get; init; }
     public string Token => AccessToken ?? throw new InvalidOperationException($"Sign-in ended without tokens: {Page}");
 }
 
