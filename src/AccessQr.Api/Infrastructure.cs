@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Reflection;
 using AccessQr.Audit.Persistence;
 using AccessQr.Catalogs.Persistence;
@@ -36,6 +37,16 @@ public static class Infrastructure
 
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<IUtcClock, UtcClock>();
+        builder.Services.AddHttpContextAccessor();
+        builder.Services.AddScoped(provider =>
+        {
+            var request = provider.GetRequiredService<IHttpContextAccessor>().HttpContext?.Request;
+            return new UserTimeOffset(ReadOffsetHours(request), provider.GetRequiredService<IUtcClock>());
+        });
+        var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
+            ?? (builder.Environment.IsDevelopment() ? ["http://localhost:5173", "http://localhost:5174"] : []);
+        builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
+            policy.WithOrigins(allowedOrigins).AllowAnyMethod().AllowAnyHeader()));
         builder.Services.AddScoped<IAuditWriter, AuditWriter>();
         builder.Services.AddDbContextFactory<BusinessCodeDbContext>(options =>
             options.UseSqlServer(connectionString,
@@ -62,6 +73,15 @@ public static class Infrastructure
             configureMessaging?.Invoke(options);
         }, ExtensionDiscovery.ManualOnly);
     }
+
+    private static int ReadOffsetHours(HttpRequest? request) =>
+        request is not null
+        && request.Headers.TryGetValue("x-offset", out var values)
+        && values.Count == 1
+        && int.TryParse(values[0], NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out var hours)
+        && hours is >= -12 and <= 14
+            ? hours
+            : 0;
 
     public static void ApplyValidation(WolverineOptions options, Assembly applicationAssembly)
     {

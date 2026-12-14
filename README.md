@@ -35,6 +35,7 @@ Supply values via user secrets (`dotnet user-secrets set <key> <value> --project
 | API | `HikCentral:HealthCheckCacheDuration` | 30 seconds per API instance; caches both healthy and degraded results |
 | API | `MicrosoftGraph:TenantId`, `MicrosoftGraph:ClientId`, `MicrosoftGraph:ClientSecret` | Blank; required when `Directory:Provider` is `Graph` |
 | API | `Directory:Provider` | `Graph`; `Fake` in Development, the AppHost and the tests |
+| API | `Cors:AllowedOrigins` | Frontend origins, e.g. `Cors__AllowedOrigins__0` and `Cors__AllowedOrigins__1`; defaults to `http://localhost:5173` and `http://localhost:5174` in Development only |
 | API | `Keycloak:ClientId`, `Keycloak:ClientSecret` | Blank |
 
 The API's `appsettings.json` defines the non-secret policy defaults. Refresh-token expiry must be capped by maximum session expiry when authentication is implemented.

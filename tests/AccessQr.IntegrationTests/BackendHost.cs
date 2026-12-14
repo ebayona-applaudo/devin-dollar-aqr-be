@@ -1,7 +1,9 @@
 using AccessQr.Api;
 using AccessQr.Api.Errors;
 using AccessQr.CorporateDirectory;
+using AccessQr.SharedKernel.Time;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -13,13 +15,17 @@ namespace AccessQr.IntegrationTests;
 internal static class BackendHost
 {
     public static async Task<WebApplication> StartAsync(string connectionString, DeliveryProbe? probe = null,
-        string environment = "Development", IReadOnlyDictionary<string, string?>? settings = null)
+        string environment = "Development", IReadOnlyDictionary<string, string?>? settings = null,
+        bool useTestServer = true)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.Configuration["ConnectionStrings:accessqr"] = connectionString;
         builder.Configuration["Directory:Provider"] = nameof(DirectoryProvider.Fake);
         builder.Configuration.AddInMemoryCollection(settings ?? new Dictionary<string, string?>());
-        builder.WebHost.UseTestServer();
+        if (useTestServer)
+            builder.WebHost.UseTestServer();
+        else
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.AddServiceDefaults();
         builder.Services.AddAccessQrErrors();
         builder.Services.AddSingleton(probe ?? new DeliveryProbe());
@@ -45,8 +51,10 @@ internal static class BackendHost
             }
 
             app.UseAccessQrErrors();
+            app.UseCors();
             app.MapDefaultEndpoints();
             app.MapGet("/throw", () => ThrowUnexpectedException());
+            app.MapGet("/test/user-time-offset", (UserTimeOffset offset) => offset.Hours);
             await app.StartAsync();
             return app;
         }
