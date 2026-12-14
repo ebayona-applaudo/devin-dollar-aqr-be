@@ -8,13 +8,16 @@ failed=0
 python3 "$script_dir/check-secrets.py" || failed=$?
 
 check_source() {
-    local rule=$1 pattern=$2 description=$3 matches status
+    local rule=$1 pattern=$2 description=$3 matches status file line content
     shift 3
     if matches=$(git grep -nIE -e "$pattern" -- ':(glob)src/**/*.cs' "$@"); then
-        while IFS=: read -r file line _; do
+        while IFS=: read -r file line content; do
+            if [[ $content =~ ^[[:space:]]*(//|\*) ]]; then
+                continue
+            fi
             printf '%s:%s: %s: %s\n' "$file" "$line" "$rule" "$description" >&2
+            failed=1
         done <<< "$matches"
-        failed=1
     else
         status=$?
         if [[ $status != 1 ]]; then

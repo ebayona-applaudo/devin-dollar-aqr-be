@@ -6,11 +6,16 @@ sandbox=$(mktemp -d)
 trap 'rm -rf -- "$sandbox"' EXIT
 git -C "$sandbox" init --quiet
 
-expect_failure() {
-    local sample=$1 target=$2 rule=$3 output status=0
+stage_sample() {
+    local sample=$1 target=$2
     mkdir -p -- "$sandbox/$(dirname -- "$target")"
     cp -- "$script_dir/rule-samples/$sample" "$sandbox/$target"
     git -C "$sandbox" add --force -- "$target"
+}
+
+expect_failure() {
+    local sample=$1 target=$2 rule=$3 output status=0
+    stage_sample "$sample" "$target"
     output=$(cd -- "$sandbox" && "$script_dir/check-rules.sh" 2>&1) || status=$?
     if [[ $status != 1 || $output != "$target:"[0-9]*": $rule:"* ]]; then
         printf 'Self-test expected %s to fail for %s (exit %s):\n%s\n' "$target" "$rule" "$status" "$output" >&2
@@ -19,6 +24,10 @@ expect_failure() {
     printf '%s\n' "$output"
     git -C "$sandbox" rm --force --quiet -- "$target"
 }
+
+stage_sample Comments.cs src/SelfTest/Comments.cs
+(cd -- "$sandbox" && "$script_dir/check-rules.sh")
+printf 'src/SelfTest/Comments.cs: comment-only lines accepted.\n'
 
 expect_failure appsettings.sample.json appsettings.SelfTest.json secrets
 expect_failure appsettings-pwd.sample.json appsettings.PwdSelfTest.json secrets
