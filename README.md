@@ -16,7 +16,7 @@ dotnet test tests/AccessQr.AppHostTests      # Docker required
 
 The dashboard URL appears in the AppHost log. It links to the API and both Mailpit and its SMTP resource details. The AppHost starts SQL Server, Azurite (with `visit-attachments` and `qr-images`), Mailpit and the API. See `GET /health` for readiness (HTTP 200, JSON status `Healthy` or `Degraded`) or `GET /alive` for liveness.
 
-Set `Frontend__Path` on the AppHost to the absolute path of an available frontend pnpm workspace with a `dev` script. Leave it unset for a backend-only run; no checkout layout is assumed. Keycloak and the individual web app resources belong to later tickets.
+Set `Frontend__Path` on the AppHost to the absolute path of a checkout of the frontend pnpm workspace. The AppHost then runs `pnpm install --frozen-lockfile` once and starts `apps/backoffice` and `apps/webapp` as Vite apps, passing `VITE_API_BASE_URL` (the API endpoint), `VITE_OIDC_ISSUER_URL` and `VITE_OIDC_CLIENT_ID`. Leave it unset for a backend-only run; no checkout layout is assumed. Keycloak belongs to a later ticket.
 
 ## Local parameters and secrets
 
@@ -26,6 +26,8 @@ Supply values via user secrets (`dotnet user-secrets set <key> <value> --project
 | --- | --- | --- |
 | AppHost | `Parameters:sql-password` | Optional; Aspire generates a local SQL password if not provided |
 | AppHost | `Frontend:Path` | Unset; frontend is not started |
+| AppHost | `Parameters:oidc-issuer-url` | `http://localhost:8080/realms/accessqr` |
+| AppHost | `Parameters:backoffice-oidc-client-id`, `Parameters:webapp-oidc-client-id` | `accessqr-backoffice`, `accessqr-webapp` |
 | API | `ConnectionStrings:accessqr`, `ConnectionStrings:blobs` | AppHost injects the local resources; explicit SQL connection required when running the API directly |
 | API | `Smtp:Host`, `Smtp:Port`, `Smtp:Username`, `Smtp:Password` | AppHost injects the host and port; Mailpit requires no authentication |
 | API | `HikCentral:BaseUrl`, `HikCentral:AppKey`, `HikCentral:AppSecret`, `HikCentral:UserId` | AppHost injects local mock settings; otherwise blank |
