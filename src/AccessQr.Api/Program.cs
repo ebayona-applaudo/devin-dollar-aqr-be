@@ -3,6 +3,7 @@ using AccessQr.Api.Authentication;
 using AccessQr.Api.Configuration;
 using AccessQr.Api.Errors;
 using AccessQr.Api.HikCentral;
+using AccessQr.Audit.Commands;
 using AccessQr.CorporateDirectory;
 using AccessQr.IdentityAccess.Endpoints;
 
@@ -16,6 +17,7 @@ builder.AddHikCentral();
 builder.Services.AddOptions<CredentialOptions>().BindConfiguration(CredentialOptions.Section);
 builder.Services.AddOptions<PeopleOptions>().BindConfiguration(PeopleOptions.Section);
 builder.Services.AddOptions<EmailOptions>().BindConfiguration(EmailOptions.Section);
+builder.Services.AddHostedService<LoginRecordPurgeBootstrap>();
 builder.Services.AddAccessQrErrors();
 
 var app = builder.Build();
@@ -25,6 +27,7 @@ if (app.Environment.IsDevelopment())
     await app.Services.SeedAccessQrAsync();
 }
 
+app.UseForwardedHeaders();
 app.UseAccessQrErrors();
 app.UseCors();
 app.UseAuthentication();

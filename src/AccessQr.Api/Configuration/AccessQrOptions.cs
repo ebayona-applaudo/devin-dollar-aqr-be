@@ -9,6 +9,8 @@ public sealed class IdentityOptions
     public TimeSpan AccessTokenLifetime { get; init; }
     public TimeSpan RefreshTokenLifetime { get; init; }
     public TimeSpan LoginHistoryRetention { get; init; }
+    public TimeOnly LoginHistoryPurgeUtc { get; init; } = new(3, 0);
+    public Dictionary<string, string> ClientPlatforms { get; init; } = new(StringComparer.OrdinalIgnoreCase);
     public TimeSpan ActivationLinkLifetime { get; init; }
     public TimeSpan ResetLinkLifetime { get; init; }
 }

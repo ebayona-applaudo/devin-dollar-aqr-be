@@ -25,7 +25,7 @@ internal sealed class AppendOnlyAuditInterceptor : SaveChangesInterceptor
     {
         if (context is null) return;
         context.ChangeTracker.DetectChanges();
-        if (context.ChangeTracker.Entries<AuditRecord>()
+        if (context.ChangeTracker.Entries<IAppendOnlyRecord>()
             .Any(entry => entry.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Audit records are append-only.");
     }

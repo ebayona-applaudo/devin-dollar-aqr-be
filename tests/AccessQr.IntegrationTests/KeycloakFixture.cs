@@ -19,7 +19,9 @@ namespace AccessQr.IntegrationTests;
 public sealed partial class KeycloakFixture : IAsyncDisposable
 {
     public const string BackofficeClient = "accessqr-backoffice";
+    public const string WebAppClient = "accessqr-webapp";
     private const string RedirectUri = "http://localhost:5173/";
+    private const string WebAppRedirectUri = "http://localhost:5174/";
 
     private readonly INetwork _network = new NetworkBuilder().Build();
     private readonly int _port = FreePort();
@@ -122,13 +124,16 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
         return admin;
     }
 
-    /// <summary>Signs a Dollarcity employee in through the "Microsoft" identity provider, as the Backoffice does.</summary>
-    public Task<SignInAttempt> SignInEmployeeAsync(string email, string? password = null) =>
-        SignInAsync(email, password ?? MicrosoftUserPassword, otpSecret: null, idpHint: "microsoft");
+    /// <summary>Signs a Dollarcity employee in through the "Microsoft" identity provider.</summary>
+    public Task<SignInAttempt> SignInEmployeeAsync(string email, string? password = null, string clientId = BackofficeClient) =>
+        SignInAsync(email, password ?? MicrosoftUserPassword, otpSecret: null, idpHint: "microsoft", clientId: clientId);
 
     public async Task<SignInAttempt> SignInAsync(string email, string password, string? otpSecret,
         string? idpHint = null, string clientId = BackofficeClient)
     {
+        var redirectUri = string.Equals(clientId, WebAppClient, StringComparison.Ordinal)
+            ? WebAppRedirectUri
+            : RedirectUri;
         using var browser = new KeycloakBrowser();
         var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
         var query = new Dictionary<string, string?>
@@ -136,7 +141,7 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
             ["client_id"] = clientId,
             ["response_type"] = "code",
             ["scope"] = "openid",
-            ["redirect_uri"] = RedirectUri,
+            ["redirect_uri"] = redirectUri,
             ["code_challenge"] = Base64Url(SHA256.HashData(Encoding.ASCII.GetBytes(verifier))),
             ["code_challenge_method"] = "S256",
             ["state"] = Guid.NewGuid().ToString("N"),
@@ -146,10 +151,10 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
             query.Where(pair => pair.Value is not null)
                 .Select(pair => $"{pair.Key}={Uri.EscapeDataString(pair.Value!)}")));
 
-        var step = await browser.FollowAsync(HttpMethod.Get, authorize, null, RedirectUri);
-        step = await browser.SubmitAsync(step, new() { ["username"] = email, ["password"] = password }, RedirectUri);
+        var step = await browser.FollowAsync(HttpMethod.Get, authorize, null, redirectUri);
+        step = await browser.SubmitAsync(step, new() { ["username"] = email, ["password"] = password }, redirectUri);
         if (step.Code is null && otpSecret is not null && step.Page.Contains("name=\"otp\"", StringComparison.Ordinal))
-            step = await browser.SubmitAsync(step, new() { ["otp"] = Totp(otpSecret) }, RedirectUri);
+            step = await browser.SubmitAsync(step, new() { ["otp"] = Totp(otpSecret) }, redirectUri);
         if (step.Code is null)
             return new SignInAttempt(null, step.Page);
 
@@ -160,7 +165,7 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
                 ["grant_type"] = "authorization_code",
                 ["client_id"] = clientId,
                 ["code"] = step.Code,
-                ["redirect_uri"] = RedirectUri,
+                ["redirect_uri"] = redirectUri,
                 ["code_verifier"] = verifier
             }));
         response.EnsureSuccessStatusCode();

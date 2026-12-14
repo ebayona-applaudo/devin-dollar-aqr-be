@@ -1,3 +1,4 @@
+using AccessQr.Audit.Domain;
 using AccessQr.SharedKernel.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,6 +8,33 @@ public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options)
     : ModuleDbContext(options, Schema)
 {
     public const string Schema = "audit";
+    public const string LoginRecordsTable = "LoginRecords";
+    public const string AppDatabaseRole = "accessqr_app";
+    public const string PurgeDatabaseRole = "accessqr_audit_purge";
 
     protected override bool OwnsAuditRecords => true;
+
+    public DbSet<LoginRecord> LoginRecords => Set<LoginRecord>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        var login = modelBuilder.Entity<LoginRecord>();
+        login.ToTable(LoginRecordsTable, Schema);
+        login.Property(r => r.SessionId).HasMaxLength(128);
+        login.Property(r => r.ClientId).HasMaxLength(128);
+        login.Property(r => r.Email).HasMaxLength(256);
+        login.Property(r => r.RolesJson).HasMaxLength(4000);
+        login.Property(r => r.Platform).HasMaxLength(32);
+        login.Property(r => r.AuthenticationMethod).HasMaxLength(32);
+        login.Property(r => r.Company).HasMaxLength(256);
+        login.Property(r => r.IpAddress).HasMaxLength(45);
+        login.Property(r => r.Result).HasMaxLength(64);
+        login.HasIndex(r => new { r.SessionId, r.ClientId })
+            .IsUnique()
+            .HasFilter("[SessionId] IS NOT NULL");
+        login.HasIndex(r => r.OccurredAtUtc);
+        login.HasIndex(r => new { r.Platform, r.Result, r.OccurredAtUtc });
+    }
 }
