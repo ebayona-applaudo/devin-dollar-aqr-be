@@ -61,7 +61,7 @@ public sealed class StartSession(
             throw new ServiceUnavailableException("USER_RESOLUTION_UNAVAILABLE");
         }
 
-        await TryRecordSignInAsync(user, identity, request, signedInAt, cancellationToken);
+        await TryRecordSignInAsync(user, identity, request, signedInAt, CancellationToken.None);
         return new SessionUser(user.Id, user.Email, user.GivenName, user.Surname);
     }
 
