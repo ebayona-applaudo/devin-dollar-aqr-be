@@ -31,6 +31,7 @@ Supply values via user secrets (`dotnet user-secrets set <key> <value> --project
 | API | `HikCentral:BaseUrl`, `HikCentral:AppKey`, `HikCentral:AppSecret`, `HikCentral:UserId` | AppHost injects local mock settings; otherwise blank |
 | API | `HikCentral:TrustDevelopmentCertificate` | On in Development, off by default; only allowed in Development or Testing |
 | API | `HikCentral:CallTimeout`, `HikCentral:RetryDelays` | 60 seconds per attempt; opt-in delays of 5, 15 and 30 seconds |
+| API | `HikCentral:HealthCheckTimeout` | 5 seconds for the readiness check; keep shorter than the platform probe timeout |
 | API | `MicrosoftGraph:TenantId`, `MicrosoftGraph:ClientId`, `MicrosoftGraph:ClientSecret` | Blank; required when `Directory:Provider` is `Graph` |
 | API | `Directory:Provider` | `Graph`; `Fake` in Development, the AppHost and the tests |
 | API | `Keycloak:ClientId`, `Keycloak:ClientSecret` | Blank |

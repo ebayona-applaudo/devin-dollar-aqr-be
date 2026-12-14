@@ -17,6 +17,7 @@ public static class HikCentralRegistration
                 || builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing"),
                 "HikCentral development certificate trust is only allowed in Development or Testing.")
             .Validate(options => IsTimerDelay(options.CallTimeout) && options.CallTimeout > TimeSpan.Zero
+                && IsTimerDelay(options.HealthCheckTimeout) && options.HealthCheckTimeout > TimeSpan.Zero
                 && options.RetryDelays.All(IsTimerDelay), "HikCentral timeout and retry delays must be valid timer durations.")
             .ValidateOnStart();
 

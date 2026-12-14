@@ -111,6 +111,30 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
         }
     }
 
+    [Theory]
+    [InlineData(null, 10)]
+    [InlineData("00:00:01", 4)]
+    public async Task Readiness_degrades_with_http_200_before_probe_deadline_when_mock_stalls(
+        string? healthCheckTimeout, int probeTimeoutSeconds)
+    {
+        var calls = new CallCount();
+        await using var app = await StartClientHostAsync(fixtures.MockBaseUrl, calls, timeout: "00:01:00",
+            healthCheckTimeout: healthCheckTimeout);
+        using var http = app.GetTestClient();
+        await AssertHealthAsync(http, "Healthy");
+        await fixtures.MockContainer.PauseAsync();
+        try
+        {
+            using var probeDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(probeTimeoutSeconds));
+            await AssertHealthAsync(http, "Degraded", probeDeadline.Token);
+            Assert.Equal(2, calls.Count);
+        }
+        finally
+        {
+            await fixtures.MockContainer.UnpauseAsync();
+        }
+    }
+
     [Fact]
     public async Task Readiness_checks_mock_once_and_degrades_with_http_200_when_stopped()
     {
@@ -137,11 +161,11 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
         }
     }
 
-    private static async Task AssertHealthAsync(HttpClient http, string status)
+    private static async Task AssertHealthAsync(HttpClient http, string status, CancellationToken cancellationToken = default)
     {
-        using var response = await http.GetAsync("/health");
+        using var response = await http.GetAsync("/health", cancellationToken);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var report = await response.Content.ReadFromJsonAsync<JsonElement>();
+        var report = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken);
         Assert.Equal(status, report.GetProperty("status").GetString());
         Assert.Equal(status, report.GetProperty("checks").GetProperty("hikcentral").GetString());
     }
@@ -159,7 +183,8 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
     }
 
     private static async Task<WebApplication> StartClientHostAsync(Uri url, CallCount? calls = null,
-        string appSecret = BackendFixtures.MockAppSecret, bool trustCertificate = true, string timeout = "00:00:04")
+        string appSecret = BackendFixtures.MockAppSecret, bool trustCertificate = true, string timeout = "00:00:04",
+        string? healthCheckTimeout = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();
@@ -172,6 +197,8 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
             ["HikCentral:CallTimeout"] = timeout,
             ["HikCentral:RetryDelays:0"] = "00:00:00"
         });
+        if (healthCheckTimeout is not null)
+            builder.Configuration["HikCentral:HealthCheckTimeout"] = healthCheckTimeout;
         builder.AddServiceDefaults();
         builder.Services.AddSingleton(TimeProvider.System);
         builder.AddHikCentral();
