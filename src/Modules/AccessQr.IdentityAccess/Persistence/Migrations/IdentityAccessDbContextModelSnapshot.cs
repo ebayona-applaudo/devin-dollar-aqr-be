@@ -55,6 +55,80 @@ namespace AccessQr.IdentityAccess.Persistence.Migrations
                     b.ToTable("BackofficeRoles", "identity_access");
                 });
 
+            modelBuilder.Entity("AccessQr.IdentityAccess.Domain.Permission", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<Guid>("ModuleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RequiredAction")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ModuleId", "Action")
+                        .IsUnique();
+
+                    b.ToTable("Permissions", "identity_access");
+                });
+
+            modelBuilder.Entity("AccessQr.IdentityAccess.Domain.PermissionModule", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.ToTable("PermissionModules", "identity_access");
+                });
+
+            modelBuilder.Entity("AccessQr.IdentityAccess.Domain.RolePermission", b =>
+                {
+                    b.Property<Guid>("RoleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("PermissionId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("RoleId", "PermissionId");
+
+                    b.HasIndex("PermissionId");
+
+                    b.ToTable("RolePermissions", "identity_access");
+                });
+
             modelBuilder.Entity("AccessQr.IdentityAccess.Domain.User", b =>
                 {
                     b.Property<Guid>("Id")
@@ -272,6 +346,34 @@ namespace AccessQr.IdentityAccess.Persistence.Migrations
                         {
                             t.ExcludeFromMigrations();
                         });
+                });
+
+            modelBuilder.Entity("AccessQr.IdentityAccess.Domain.Permission", b =>
+                {
+                    b.HasOne("AccessQr.IdentityAccess.Domain.PermissionModule", "Module")
+                        .WithMany()
+                        .HasForeignKey("ModuleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Module");
+                });
+
+            modelBuilder.Entity("AccessQr.IdentityAccess.Domain.RolePermission", b =>
+                {
+                    b.HasOne("AccessQr.IdentityAccess.Domain.Permission", "Permission")
+                        .WithMany()
+                        .HasForeignKey("PermissionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("AccessQr.IdentityAccess.Domain.BackofficeRole", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Permission");
                 });
 
             modelBuilder.Entity("AccessQr.IdentityAccess.Domain.UserRole", b =>

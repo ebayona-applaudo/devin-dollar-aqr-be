@@ -34,6 +34,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapDefaultEndpoints();
 app.MapSessionEndpoints();
+app.MapPermissionEndpoints();
 await app.RunAsync();
 
 public partial class Program;

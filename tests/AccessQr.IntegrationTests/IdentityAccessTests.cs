@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using AccessQr.Api;
 using AccessQr.IdentityAccess.Domain;
+using AccessQr.IdentityAccess.Permissions;
 using AccessQr.IdentityAccess.Persistence;
 using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.Errors;
@@ -208,14 +209,114 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
         Assert.Equal(UserOrigin.External, users.Single(u => u.Email == "tenant.admin@example.com").Origin);
         Assert.All(users.Where(u => u.Roles.Count > 0), u => Assert.Matches("^[0-9]{4}$", u.BusinessCode!));
 
-        Assert.Equal(15, await db.Set<AuditRecord>().CountAsync(a => a.Action == "seed" && a.Actor == AuditChange.SystemActor));
+        Assert.Equal(15, await db.Set<AuditRecord>().CountAsync(a => a.Action == "seed" &&
+            a.Actor == AuditChange.SystemActor && (a.EntityType == nameof(User) || a.EntityType == nameof(BackofficeRole))));
 
         await app.Services.SeedAccessQrAsync();
         Assert.Equal(12, await db.Users.CountAsync());
-        Assert.Equal(15, await db.Set<AuditRecord>().CountAsync(a => a.Action == "seed"));
+        Assert.Equal(15, await db.Set<AuditRecord>().CountAsync(a => a.Action == "seed" &&
+            (a.EntityType == nameof(User) || a.EntityType == nameof(BackofficeRole))));
 
         string[] RoleNames(string email) =>
             users.Single(u => u.Email == email).Roles.Select(link => roles[link.RoleId].Name).ToArray();
+    }
+
+    private static readonly string[] LimitedPermissions =
+    [
+        "CATALOGS:READ_BUILDINGS", "CATALOGS:READ_HIKCENTRAL_PROFILES",
+        "HISTORY:READ_LOGIN_HISTORY", "HISTORY:READ_QR_HISTORY", "HISTORY:READ_APPROVAL_HISTORY"
+    ];
+
+    [Fact]
+    public async Task Permission_catalog_and_seeded_roles_match_the_backoffice_matrix()
+    {
+        await using var app = await StartBackendAsync(fixtures.NewDatabase());
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        await app.Services.SeedAccessQrAsync();
+        var catalog = await db.Permissions.OrderBy(p => p.Module.Order).ThenBy(p => p.Order)
+            .Select(p => p.Module.Code + ":" + p.Action).ToArrayAsync();
+        string[] lifecycle = ["READ", "CREATE", "UPDATE", "ACTIVATE", "DEACTIVATE", "ARCHIVE", "UNARCHIVE"];
+        string[] expected =
+        [
+            .. lifecycle.Select(action => $"ROLES_ADMINISTRATION:{action}"),
+            .. lifecycle.Select(action => $"USERS_ADMINISTRATION:{action}"),
+            .. lifecycle.Take(3).Select(action => $"BUILDING_ADMINS_ADMINISTRATION:{action}"),
+            "VISIT_FORM_CONFIGURATION:READ", "VISIT_FORM_CONFIGURATION:UPDATE",
+            "CATALOGS:READ_BUILDINGS", "CATALOGS:UPDATE_BUILDINGS", "CATALOGS:READ_HIKCENTRAL_PROFILES",
+            "CATALOGS:UPDATE_HIKCENTRAL_PROFILES", "CATALOGS:ASSIGN_AREA_HIKCENTRAL_PROFILES",
+            "HISTORY:READ_LOGIN_HISTORY", "HISTORY:READ_QR_HISTORY", "HISTORY:READ_APPROVAL_HISTORY"
+        ];
+        Assert.Equal(expected, catalog);
+        Assert.Equal(6, await db.PermissionModules.CountAsync());
+
+        using var client = app.GetTestClient();
+        var admin = await ReadPermissionsAsync(client, (await Keycloak.SignInEmployeeAsync("sysadmin@dollarcity.com")).Token);
+        Assert.Equal(expected, admin.Permissions);
+        Assert.True(admin.HasHierarchicalProtection);
+        Assert.Equal(300, admin.Cache.TtlSeconds);
+        Assert.Equal(admin.GeneratedAt.AddMinutes(5), admin.Cache.ExpiresAt);
+        Assert.Equal(TimeSpan.Zero, admin.GeneratedAt.Offset);
+
+        var limited = await ReadPermissionsAsync(client, (await Keycloak.SignInEmployeeAsync("bo.limited@dollarcity.com")).Token);
+        Assert.Equal(LimitedPermissions, limited.Permissions);
+        Assert.Equal(["CATALOGS", "HISTORY"], limited.Modules.Select(module => module.Code));
+        Assert.Equal(["READ_BUILDINGS", "READ_HIKCENTRAL_PROFILES"], limited.Modules[0].Actions);
+        Assert.False(limited.HasHierarchicalProtection);
+
+        var noRole = await ReadPermissionsAsync(client, (await Keycloak.SignInEmployeeAsync("no.role@dollarcity.com")).Token);
+        Assert.Empty(noRole.Roles);
+        Assert.Empty(noRole.Permissions);
+        Assert.Empty(noRole.Modules);
+        Assert.NotEqual(admin.UserId, limited.UserId);
+        Assert.NotEqual(limited.UserId, noRole.UserId);
+        await AssertErrorAsync(await RequestPermissionsAsync(client, null), HttpStatusCode.Unauthorized, "TOKEN_MISSING");
+        await AssertErrorAsync(await RequestPermissionsAsync(client, "invalid-token"), HttpStatusCode.Unauthorized, "INVALID_TOKEN");
+    }
+
+    [Fact]
+    public async Task Effective_permissions_deduplicate_grants_require_the_base_action_and_evict_by_role_or_user()
+    {
+        await using var app = await StartBackendAsync(fixtures.NewDatabase());
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var custom = new BackofficeRole("A Test", "", RoleStatus.Active, false);
+        var inactive = new BackofficeRole("Inactive Test", "", RoleStatus.Inactive, false);
+        var user = await db.Users.Include(u => u.Roles).SingleAsync(u => u.Email == "dual.role@dollarcity.com");
+        var other = await db.Users.SingleAsync(u => u.Email == "no.role@dollarcity.com");
+        user.AssignRole(custom);
+        other.AssignRole(inactive);
+        db.BackofficeRoles.AddRange(custom, inactive);
+        var rules = await db.Permissions.Where(p => p.Module.Code == "USERS_ADMINISTRATION" ||
+            (p.Module.Code == "CATALOGS" && p.Action == "READ_BUILDINGS")).ToListAsync();
+        var buildings = rules.Single(p => p.Action == "READ_BUILDINGS");
+        var update = rules.Single(p => p.Action == "UPDATE");
+        var read = rules.Single(p => p.Action == "READ");
+        db.RolePermissions.AddRange(new RolePermission(custom.Id, buildings.Id), new RolePermission(custom.Id, update.Id),
+            new RolePermission(inactive.Id, read.Id));
+        await db.SaveChangesAsync();
+
+        using var client = app.GetTestClient();
+        var token = (await Keycloak.SignInEmployeeAsync(user.Email)).Token;
+        var otherToken = (await Keycloak.SignInEmployeeAsync(other.Email)).Token;
+        var first = await ReadPermissionsAsync(client, token);
+        Assert.Equal(LimitedPermissions, first.Permissions);
+        Assert.Equal(["A Test", "Supervisor de accesos"], first.Roles.Select(role => role.Name));
+        Assert.Empty((await ReadPermissionsAsync(client, otherToken)).Permissions);
+
+        db.RolePermissions.Add(new RolePermission(custom.Id, read.Id));
+        await db.SaveChangesAsync();
+        Assert.Equal(first.GeneratedAt, (await ReadPermissionsAsync(client, token)).GeneratedAt);
+        var eviction = scope.ServiceProvider.GetRequiredService<PermissionCacheEviction>();
+        await eviction.EvictAsync(new PermissionChange.Role(custom.Id));
+        var refreshed = await ReadPermissionsAsync(client, token);
+        Assert.Equal(["USERS_ADMINISTRATION:READ", "USERS_ADMINISTRATION:UPDATE", .. LimitedPermissions],
+            refreshed.Permissions);
+
+        db.RolePermissions.Remove(await db.RolePermissions.SingleAsync(p => p.RoleId == custom.Id && p.PermissionId == read.Id));
+        await db.SaveChangesAsync();
+        await eviction.EvictAsync(new PermissionChange.User(user.Id));
+        Assert.Equal(LimitedPermissions, (await ReadPermissionsAsync(client, token)).Permissions);
     }
 
     [Fact]
@@ -357,6 +458,21 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
         if (token is not null)
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         return client.SendAsync(request);
+    }
+
+    private static Task<HttpResponseMessage> RequestPermissionsAsync(HttpClient client, string? token)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/me/permissions");
+        if (token is not null)
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client.SendAsync(request);
+    }
+
+    private static async Task<EffectivePermissions> ReadPermissionsAsync(HttpClient client, string token)
+    {
+        using var response = await RequestPermissionsAsync(client, token);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<EffectivePermissions>())!;
     }
 
     private static async Task<ApiError> AssertErrorAsync(HttpResponseMessage response, HttpStatusCode status, string code)

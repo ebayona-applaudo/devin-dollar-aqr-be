@@ -7,6 +7,7 @@ using AccessQr.Catalogs.Persistence;
 using AccessQr.Credentials.Persistence;
 using AccessQr.IdentityAccess.Commands;
 using AccessQr.IdentityAccess.Domain;
+using AccessQr.IdentityAccess.Permissions;
 using AccessQr.IdentityAccess.Persistence;
 using AccessQr.IdentityAccess.Queries;
 using AccessQr.IdentityAccess.Roles;
@@ -99,6 +100,13 @@ public static class Infrastructure
                 sql => sql.MigrationsHistoryTable(ModuleDbContext.MigrationHistoryTable, BusinessCodeDbContext.Schema)));
         builder.Services.AddSingleton<IBusinessCodeGenerator, BusinessCodeGenerator>();
         builder.Services.AddScoped<StartSession>();
+        builder.Services.AddOptions<PermissionCacheOptions>().BindConfiguration(PermissionCacheOptions.Section)
+            .Validate(options => options.TtlSeconds > 0, "PermissionCache:TtlSeconds must be positive.")
+            .ValidateOnStart();
+        builder.Services.AddMemoryCache();
+        builder.Services.AddSingleton<PermissionCache>();
+        builder.Services.AddScoped<PermissionCacheEviction>();
+        builder.Services.AddScoped<GetEffectivePermissions>();
         builder.Services.AddModuleDbContext<AuditDbContext>(connectionString, AuditDbContext.Schema);
         builder.Services.AddModuleDbContext<IdentityAccessDbContext>(connectionString, IdentityAccessDbContext.Schema);
         builder.Services.AddModuleDbContext<CatalogsDbContext>(connectionString, CatalogsDbContext.Schema);
