@@ -1,0 +1,163 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using AccessQr.Notifications.Domain;
+using AccessQr.Notifications.Persistence;
+using AccessQr.SharedKernel.Audit;
+using AccessQr.SharedKernel.Persistence;
+using AccessQr.SharedKernel.Time;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
+using Microsoft.Extensions.Options;
+using Wolverine;
+
+namespace AccessQr.Notifications;
+
+public sealed class NotificationService
+{
+    private readonly NotificationsContextFactory _contexts;
+    private readonly ISystemAdministratorRecipients _administrators;
+    private readonly IAuditWriter _audit;
+    private readonly IUtcClock _clock;
+    private readonly IOptions<NotificationOptions> _options;
+    private readonly IDataProtector _protector;
+    private readonly NotificationDelivery _delivery;
+
+    public NotificationService(NotificationsContextFactory contexts, ISystemAdministratorRecipients administrators,
+        IAuditWriter audit, IUtcClock clock, IOptions<NotificationOptions> options, IDataProtectionProvider protection,
+        NotificationDelivery delivery)
+    {
+        _contexts = contexts;
+        _administrators = administrators;
+        _audit = audit;
+        _clock = clock;
+        _options = options;
+        _protector = protection.CreateProtector(NotificationDelivery.ProtectionPurpose);
+        _delivery = delivery;
+    }
+
+    public async Task<IReadOnlyList<NotificationResult>> EnqueueAsync(ModuleDbContext producer, IMessageContext messages,
+        NotificationRequest request, CancellationToken cancellationToken = default)
+    {
+        // The calling Wolverine handler owns the producer transaction and enrolled message context.
+        await using var db = await JoinAsync(producer, cancellationToken);
+        var addresses = request.Recipient.Address is { } address
+            ? [address] : await _administrators.ResolveAsync(producer, cancellationToken);
+        var notifications = await PrepareAsync(db, request, addresses, persistData: true, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        foreach (var notification in notifications.Where(item => item.Status == NotificationStatus.Pending))
+            await messages.PublishAsync(new DeliverNotification(notification.Id));
+
+        return notifications.Select(Result).ToArray();
+    }
+
+    public async Task<bool> CancelAsync(ModuleDbContext producer, Guid id, CancellationToken cancellationToken = default)
+    {
+        await using var db = await JoinAsync(producer, cancellationToken);
+        var changed = await db.Notifications
+            .Where(item => item.Id == id && item.Status == NotificationStatus.Pending && item.SendingStartedAt == null)
+            .ExecuteUpdateAsync(update => update
+                .SetProperty(item => item.Status, NotificationStatus.Cancelled)
+                .SetProperty(item => item.Reason, "CANCELLED_BY_PRODUCER")
+                .SetProperty(item => item.ProtectedData, (string?)null), cancellationToken);
+        if (changed == 0)
+            return false;
+
+        var notification = await db.Notifications.SingleAsync(item => item.Id == id, cancellationToken);
+        AppendAudit(db, notification, "NOTIFICATION_CANCELLED");
+        await db.SaveChangesAsync(cancellationToken);
+        return true;
+    }
+
+    public async Task<NotificationResult> SendNowAsync(NotificationRequest request, InlineQrImage? qr = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (request.Type != NotificationType.VisitorQrCode || request.Recipient.Address is not { } address)
+            throw new ArgumentException("Immediate sending requires one recipient and the visitor QR type.", nameof(request));
+
+        var data = BuildData(request);
+        await using var db = _contexts.Create();
+        var notifications = await PrepareAsync(db, request, [address], persistData: false, cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        var notification = notifications.Single();
+        return notification.Status == NotificationStatus.Pending
+            ? await _delivery.SendAsync(notification.Id, data, qr, cancellationToken)
+            : Result(notification);
+    }
+
+    private async Task<List<Notification>> PrepareAsync(NotificationsDbContext db, NotificationRequest request,
+        IReadOnlyList<string> addresses, bool persistData, CancellationToken cancellationToken)
+    {
+        if (!Enum.IsDefined(request.Type))
+            throw new ArgumentOutOfRangeException(nameof(request), "Unknown notification type.");
+        var offset = request.OffsetHours ?? -6;
+        ArgumentOutOfRangeException.ThrowIfLessThan(offset, -12);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(offset, 14);
+
+        var template = await db.Templates.AsNoTracking().Where(item => item.Type == request.Type)
+            .OrderByDescending(item => item.Version).FirstOrDefaultAsync(cancellationToken);
+        var result = new List<Notification>();
+        foreach (var recipient in addresses.Distinct(StringComparer.OrdinalIgnoreCase).DefaultIfEmpty())
+        {
+            var (status, reason) = !_options.Value.IsEnabled(request.Type)
+                ? (NotificationStatus.Suppressed, "TYPE_DISABLED")
+                : recipient is null ? (NotificationStatus.Undeliverable, "NO_RECIPIENTS")
+                : template is null ? (NotificationStatus.Undeliverable, "TEMPLATE_NOT_FOUND")
+                : (NotificationStatus.Pending, (string?)null);
+            var data = status == NotificationStatus.Pending && persistData
+                ? _protector.Protect(BuildData(request).GetRawText()) : null;
+            var notification = new Notification(request.Type, template?.Id, recipient, data,
+                offset, request.Trigger, _clock.UtcNow, status, reason);
+            db.Notifications.Add(notification);
+            AppendAudit(db, notification, "NOTIFICATION_ENQUEUED");
+            if (status == NotificationStatus.Suppressed)
+                AppendAudit(db, notification, "NOTIFICATION_SUPPRESSED");
+            if (status == NotificationStatus.Undeliverable)
+                AppendAudit(db, notification, "NOTIFICATION_FAILED");
+            result.Add(notification);
+        }
+
+        return result;
+    }
+
+    private JsonElement BuildData(NotificationRequest request)
+    {
+        if (request.Data.ValueKind != JsonValueKind.Object)
+            throw new ArgumentException("Email template data must be a JSON object.", nameof(request));
+
+        var data = JsonNode.Parse(request.Data.GetRawText())!.AsObject();
+        data["baseUrl"] = _options.Value.BaseUrl(request.Type).TrimEnd('/');
+        return JsonSerializer.SerializeToElement(data);
+    }
+
+    internal static NotificationResult Result(Notification notification) =>
+        new(notification.Id, notification.Status, notification.Reason);
+
+    private static async Task<NotificationsDbContext> JoinAsync(ModuleDbContext producer, CancellationToken cancellationToken)
+    {
+        var transaction = producer.Database.CurrentTransaction
+            ?? throw new InvalidOperationException("Queueing and cancelling require the producer's database transaction.");
+        var options = new DbContextOptionsBuilder<NotificationsDbContext>()
+            .UseSqlServer(producer.Database.GetDbConnection()).Options;
+        var db = new NotificationsDbContext(options);
+        try
+        {
+            await db.Database.UseTransactionAsync(transaction.GetDbTransaction(), cancellationToken);
+            return db;
+        }
+        catch
+        {
+            await db.DisposeAsync();
+            throw;
+        }
+    }
+
+    private void AppendAudit(NotificationsDbContext db, Notification notification, string action) =>
+        AppendAudit(_audit, db, notification, action);
+
+    internal static void AppendAudit(IAuditWriter audit, NotificationsDbContext db, Notification notification, string action) =>
+        audit.Append(db, new AuditChange(notification.Actor, action, "NOTIFICATION", notification.Id.ToString(),
+            null, JsonSerializer.Serialize(new { Type = notification.Type.ToString(), notification.TemplateId,
+                Status = notification.Status.ToString(), notification.Reason, notification.Trigger }),
+            notification.IpAddress, notification.CorrelationId));
+}

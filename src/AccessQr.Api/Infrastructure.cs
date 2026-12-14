@@ -1,12 +1,15 @@
 using System.Globalization;
 using System.Reflection;
+using AccessQr.Api.Configuration;
 using AccessQr.Audit.Persistence;
 using AccessQr.Catalogs.Persistence;
 using AccessQr.Credentials.Persistence;
 using AccessQr.IdentityAccess.Commands;
 using AccessQr.IdentityAccess.Permissions;
 using AccessQr.IdentityAccess.Persistence;
+using AccessQr.IdentityAccess.Queries;
 using AccessQr.IdentityAccess.Seed;
+using AccessQr.Notifications;
 using AccessQr.Notifications.Persistence;
 using AccessQr.People.Persistence;
 using AccessQr.SharedKernel.Audit;
@@ -70,6 +73,9 @@ public static class Infrastructure
         builder.Services.AddModuleDbContext<VisitsDbContext>(connectionString, VisitsDbContext.Schema);
         builder.Services.AddModuleDbContext<CredentialsDbContext>(connectionString, CredentialsDbContext.Schema);
         builder.Services.AddModuleDbContext<NotificationsDbContext>(connectionString, NotificationsDbContext.Schema);
+        builder.Services.AddScoped<ActiveSystemAdministratorEmails>();
+        builder.Services.AddScoped<ISystemAdministratorRecipients, SystemAdministratorRecipients>();
+        builder.Services.AddNotifications(builder.Configuration);
         builder.EnrichSqlServerDbContext<AuditDbContext>(settings => settings.DisableRetry = true);
 
         builder.Host.UseWolverine(options =>
@@ -81,6 +87,7 @@ public static class Infrastructure
             options.UseEntityFrameworkCoreTransactions();
             options.Policies.AutoApplyTransactions();
             options.Policies.UseDurableLocalQueues();
+            options.PublishMessage<DeliverNotification>().ToLocalQueue("notification-delivery");
             configureMessaging?.Invoke(options);
         }, ExtensionDiscovery.ManualOnly);
     }

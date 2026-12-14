@@ -1,3 +1,4 @@
+using AccessQr.Notifications.Domain;
 using AccessQr.SharedKernel.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,4 +8,60 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
     : ModuleDbContext(options, Schema)
 {
     public const string Schema = "notifications";
+
+    public DbSet<NotificationTemplate> Templates => Set<NotificationTemplate>();
+    public DbSet<Notification> Notifications => Set<Notification>();
+    public DbSet<NotificationAttempt> Attempts => Set<NotificationAttempt>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        var template = modelBuilder.Entity<NotificationTemplate>();
+        template.Property(item => item.Type).HasConversion<string>().HasMaxLength(64);
+        template.Property(item => item.Author).HasMaxLength(256);
+        template.HasIndex(item => new { item.Type, item.Version }).IsUnique();
+
+        var notification = modelBuilder.Entity<Notification>();
+        notification.Property(item => item.Type).HasConversion<string>().HasMaxLength(64);
+        notification.Property(item => item.Status).HasConversion<string>().HasMaxLength(24);
+        notification.Property(item => item.Recipient).HasMaxLength(256);
+        notification.Property(item => item.ProtectedData);
+        notification.Property(item => item.Actor).HasMaxLength(256);
+        notification.Property(item => item.Trigger).HasMaxLength(128);
+        notification.Property(item => item.CorrelationId).HasMaxLength(128);
+        notification.Property(item => item.IpAddress).HasMaxLength(45);
+        notification.Property(item => item.Reason).HasMaxLength(64);
+        notification.HasOne<NotificationTemplate>().WithMany().HasForeignKey(item => item.TemplateId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var attempt = modelBuilder.Entity<NotificationAttempt>();
+        attempt.Property(item => item.Type).HasConversion<string>().HasMaxLength(64);
+        attempt.Property(item => item.Recipient).HasMaxLength(256);
+        attempt.Property(item => item.Trigger).HasMaxLength(128);
+        attempt.Property(item => item.Error).HasMaxLength(64);
+        attempt.Ignore(item => item.Result);
+        attempt.HasOne<Notification>().WithMany().HasForeignKey(item => item.NotificationId)
+            .OnDelete(DeleteBehavior.Restrict);
+    }
+
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        VerifyAppendOnlyRecords();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        VerifyAppendOnlyRecords();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    private void VerifyAppendOnlyRecords()
+    {
+        if (ChangeTracker.Entries().Any(entry => entry.Entity is NotificationTemplate or NotificationAttempt
+            && entry.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Notification templates and attempts are append-only.");
+    }
 }
