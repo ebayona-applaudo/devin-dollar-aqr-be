@@ -14,6 +14,7 @@ JSON_COMMENT = r"//[^\n]*|/\*[\s\S]*?\*/"
 JSON_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|' + JSON_COMMENT)
 JSON_GAP = rf"\s*(?:(?:{JSON_COMMENT})\s*)*"
 JSON_VALUE = re.compile(rf"{JSON_GAP}:{JSON_GAP}")
+JSON_NON_SECRET = re.compile(r"(?:true|false|null)\b")
 JSON_DECODER = json.JSONDecoder()
 ENV_ASSIGNMENT = re.compile(
     r"""\s*(?:export\s+)?([\w.-]+)\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*'|[^#]*?)\s*(?:#.*)?"""
@@ -51,15 +52,15 @@ def json_violations(source):
         value = json.loads(token[0])
         assignment = JSON_VALUE.match(source, token.end())
         if assignment:
-            if (
-                not SECRET_KEY.search(value)
-                or value.lower().endswith("policy")
-                or not source.startswith('"', assignment.end())
-            ):
+            if not SECRET_KEY.search(value) or value.lower().endswith("policy"):
                 continue
-            configured, _ = JSON_DECODER.raw_decode(source, assignment.end())
-            if not literal(configured):
+            start = assignment.end()
+            if JSON_NON_SECRET.match(source, start):
                 continue
+            if source.startswith('"', start):
+                configured, _ = JSON_DECODER.raw_decode(source, start)
+                if not literal(configured):
+                    continue
         elif not connection_password(value):
             continue
         yield source.count("\n", 0, token.start()) + 1

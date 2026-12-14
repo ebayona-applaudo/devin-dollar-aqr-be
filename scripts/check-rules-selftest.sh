@@ -44,6 +44,7 @@ expect_success appsettings-nested.sample.json appsettings.NestedSelfTest.json
 expect_success realm-policy.sample.json keycloak/policy-selftest-realm.json
 expect_failure appsettings.sample.json appsettings.SelfTest.json secrets
 expect_failure appsettings-pwd.sample.json appsettings.PwdSelfTest.json secrets
+expect_failure appsettings-number.sample.json appsettings.NumberSelfTest.json secrets
 expect_failure env.sample .env secrets
 expect_failure realm.sample.json keycloak/selftest-realm.json secrets
 expect_failure Utc.cs src/SelfTest/Utc.cs utc
