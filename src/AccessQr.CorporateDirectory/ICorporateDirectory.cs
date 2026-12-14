@@ -3,7 +3,7 @@ namespace AccessQr.CorporateDirectory;
 /// <summary>Dollarcity's corporate directory (Microsoft Entra ID). Applies no domain rules.</summary>
 public interface ICorporateDirectory
 {
-    /// <summary>Partial, case-insensitive match on display name, mail and user principal name.</summary>
+    /// <summary>Case-insensitive match on display name (partial), and on mail and user principal name from the start, as Graph <c>$search</c> does.</summary>
     Task<DirectorySearchResult> SearchAsync(string query, CancellationToken cancellationToken = default);
 
     /// <summary>Exact, case-insensitive match on mail or user principal name.</summary>

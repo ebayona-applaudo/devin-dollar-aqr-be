@@ -67,6 +67,16 @@ public sealed class FakeCorporateDirectoryTests
         Assert.Equal("sysadmin@dollarcity.com", Assert.Single(found.Users).Mail);
     }
 
+    [Theory]
+    [InlineData("admin")]
+    [InlineData("dollarcity.com")]
+    public async Task Search_matches_mail_and_user_principal_name_from_the_start_like_graph(string query)
+    {
+        var found = Assert.IsType<DirectorySearchResult.Found>(await _directory.SearchAsync(query));
+
+        Assert.Empty(found.Users);
+    }
+
     [Fact]
     public async Task Search_returns_at_most_twenty_users_ordered_by_display_name()
     {

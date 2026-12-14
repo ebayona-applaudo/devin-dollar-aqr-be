@@ -34,8 +34,8 @@ public sealed class FakeCorporateDirectory(IReadOnlyList<DirectoryUser> seed) : 
 
         var matches = Users.Where(user =>
             user.DisplayName.Contains(text, StringComparison.OrdinalIgnoreCase) ||
-            (user.Mail?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false) ||
-            user.UserPrincipalName.Contains(text, StringComparison.OrdinalIgnoreCase));
+            (user.Mail?.StartsWith(text, StringComparison.OrdinalIgnoreCase) ?? false) ||
+            user.UserPrincipalName.StartsWith(text, StringComparison.OrdinalIgnoreCase));
         return Task.FromResult<DirectorySearchResult>(new DirectorySearchResult.Found(DirectorySearch.Order(matches)));
     }
 

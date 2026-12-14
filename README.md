@@ -42,7 +42,7 @@ Modules, jobs and the notification sender read Dollarcity's directory through `I
 - `Graph` reads Microsoft Entra ID through Microsoft Graph with the application permission `User.Read.All`, using the `MicrosoftGraph` client credentials.
 - `Fake` serves the employees in `seed/directory-users.json` (path set by `Directory:SeedPath`). The API refuses to start with `Fake` in Production, or with a seed that has a duplicated mail or a domain outside `Directory:EmployeeDomains` and `Directory:ApproverDomains`. Tests can switch the fake to unavailable or toggle an account through `FakeCorporateDirectory`.
 
-The port applies no domain rules; features check emails against the two domain lists. Searches need at least 2 characters, match display name, mail and user principal name, and return at most 20 users ordered by display name. A directory that is unreachable, answers HTTP 5xx or does not answer within `Directory:CallTimeout` (10 seconds) is reported as unavailable, with the reason `Unreachable` or `Timeout`.
+The port applies no domain rules; features check emails against the two domain lists. Searches need at least 2 characters, match the display name anywhere and the mail and user principal name from the start (as Graph `$search` does), and return at most 20 users ordered by display name. A directory that is unreachable, answers HTTP 5xx or does not answer within `Directory:CallTimeout` (10 seconds) is reported as unavailable, with the reason `Unreachable` or `Timeout`.
 
 ## Modules and migrations
 
