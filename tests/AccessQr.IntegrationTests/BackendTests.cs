@@ -3,9 +3,11 @@ using System.Net.Http.Json;
 using AccessQr.Audit.Persistence;
 using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.Errors;
+using AccessQr.SharedKernel.Persistence;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.DependencyInjection;
 using Wolverine;
 using Xunit;
@@ -30,7 +32,66 @@ public sealed class BackendTests(SqlServerFixture sql) : IClassFixture<SqlServer
         while (await reader.ReadAsync())
             schemas.Add(reader.GetString(0));
 
-        Assert.Equal(new[] { "audit", "catalogs", "credentials", "identity_access", "notifications", "people", "visits" }, schemas);
+        Assert.Equal(new[] { "audit", "catalogs", "credentials", "identifiers", "identity_access", "notifications", "people", "visits" }, schemas);
+    }
+
+    [Fact]
+    public async Task Audit_round_trip_preserves_the_GUID_v7_key_assigned_before_saving()
+    {
+        await using var app = await BackendHost.StartAsync(sql.NewDatabase());
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+        scope.ServiceProvider.GetRequiredService<IAuditWriter>().Append(db,
+            new AuditChange(AuditChange.SystemActor, "create", "sample", "example", null, null, null, "test"));
+
+        var entry = Assert.Single(db.ChangeTracker.Entries<AuditRecord>());
+        var id = entry.Entity.Id;
+        Assert.Equal(7, id.Version);
+        Assert.Equal(ValueGenerated.Never, entry.Property(record => record.Id).Metadata.ValueGenerated);
+        await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+
+        Assert.Equal(id, (await db.Set<AuditRecord>().SingleAsync()).Id);
+    }
+
+    [Fact]
+    public async Task Tenant_sequence_yields_TNT_001_through_TNT_1000_without_gaps_or_repeats()
+    {
+        await using var app = await BackendHost.StartAsync(sql.NewDatabase());
+        var codes = app.Services.GetRequiredService<IBusinessCodeGenerator>();
+
+        for (var number = 1; number <= 1000; number++)
+            Assert.Equal($"TNT-{number:D3}", await codes.NextAsync(BusinessCodeKind.Tenant));
+    }
+
+    [Fact]
+    public async Task Two_hundred_parallel_allocations_of_the_same_kind_are_unique()
+    {
+        await using var app = await BackendHost.StartAsync(sql.NewDatabase());
+        var codes = app.Services.GetRequiredService<IBusinessCodeGenerator>();
+
+        var allocated = await Task.WhenAll(Enumerable.Range(0, 200)
+            .Select(_ => codes.NextAsync(BusinessCodeKind.DollarcityHost)));
+
+        Assert.Equal(200, allocated.Distinct().Count());
+    }
+
+    [Fact]
+    public async Task Sequences_are_independent_and_requests_do_not_reset_in_a_new_UTC_year()
+    {
+        await using var app = await BackendHost.StartAsync(sql.NewDatabase());
+        var codes = app.Services.GetRequiredService<IBusinessCodeGenerator>();
+        var createdAt = new DateTimeOffset(2026, 12, 31, 23, 59, 0, TimeSpan.Zero);
+
+        for (var number = 1; number <= 5; number++)
+            Assert.Equal($"ED-{number:D3}", await codes.NextAsync(BusinessCodeKind.Building));
+
+        Assert.Equal("ANF-001", await codes.NextAsync(BusinessCodeKind.ExternalHost));
+        Assert.Equal("ED-006", await codes.NextAsync(BusinessCodeKind.Building));
+        Assert.Equal("1001", await codes.NextAsync(BusinessCodeKind.BackofficeUser));
+        Assert.Equal("ADM-001", await codes.NextAsync(BusinessCodeKind.BuildingAdministrator));
+        Assert.Equal("SOL-2026-001", await codes.NextAsync(BusinessCodeKind.Request, createdAt));
+        Assert.Equal("SOL-2027-002", await codes.NextAsync(BusinessCodeKind.Request, createdAt.AddMinutes(1)));
     }
 
     [Fact]
