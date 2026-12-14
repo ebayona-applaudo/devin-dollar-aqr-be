@@ -28,6 +28,7 @@ public sealed class HikCentralOptions
     public TimeOnly ChangeMonitoringUtc { get; init; }
     public TimeSpan CallTimeout { get; init; } = TimeSpan.FromSeconds(60);
     public TimeSpan HealthCheckTimeout { get; init; } = TimeSpan.FromSeconds(5);
+    public TimeSpan HealthCheckCacheDuration { get; init; } = TimeSpan.FromSeconds(30);
     public TimeSpan[] RetryDelays { get => _retryDelays ?? []; init => _retryDelays = value; }
 
     internal void SetDefaultRetryDelays() =>

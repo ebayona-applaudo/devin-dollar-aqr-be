@@ -19,6 +19,7 @@ public static class HikCentralRegistration
             .Validate(options => IsTimerDelay(options.CallTimeout) && options.CallTimeout > TimeSpan.Zero
                 && IsTimerDelay(options.HealthCheckTimeout) && options.HealthCheckTimeout > TimeSpan.Zero
                 && options.RetryDelays.All(IsTimerDelay), "HikCentral timeout and retry delays must be valid timer durations.")
+            .Validate(options => options.HealthCheckCacheDuration > TimeSpan.Zero, "HikCentral health check cache duration must be positive.")
             .ValidateOnStart();
 
         var clientBuilder = builder.Services.AddHttpClient<IHikCentralClient, HikCentralClient>(client => client.Timeout = Timeout.InfiniteTimeSpan)
@@ -28,6 +29,7 @@ public static class HikCentralRegistration
         clientBuilder.RemoveAllResilienceHandlers();
 #pragma warning restore EXTEXP0001
 
+        builder.Services.AddSingleton<HikCentralHealthCheck>();
         builder.Services.AddHealthChecks().AddCheck<HikCentralHealthCheck>("hikcentral", failureStatus: HealthStatus.Degraded);
     }
 

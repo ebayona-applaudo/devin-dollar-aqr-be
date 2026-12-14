@@ -118,13 +118,15 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
         string? healthCheckTimeout, int probeTimeoutSeconds)
     {
         var calls = new CallCount();
+        var clock = new ReadinessClock();
         await using var app = await StartClientHostAsync(fixtures.MockBaseUrl, calls, timeout: "00:01:00",
-            healthCheckTimeout: healthCheckTimeout);
+            healthCheckTimeout: healthCheckTimeout, clock: clock);
         using var http = app.GetTestClient();
         await AssertHealthAsync(http, "Healthy");
         await fixtures.MockContainer.PauseAsync();
         try
         {
+            clock.AdvancePastCache();
             using var probeDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(probeTimeoutSeconds));
             await AssertHealthAsync(http, "Degraded", probeDeadline.Token);
             Assert.Equal(2, calls.Count);
@@ -139,7 +141,8 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
     public async Task Readiness_checks_mock_once_and_degrades_with_http_200_when_stopped()
     {
         var calls = new CallCount();
-        await using var app = await StartClientHostAsync(fixtures.MockBaseUrl, calls);
+        var clock = new ReadinessClock();
+        await using var app = await StartClientHostAsync(fixtures.MockBaseUrl, calls, clock: clock);
         using var http = app.GetTestClient();
         await AssertHealthAsync(http, "Healthy");
         Assert.Equal(1, calls.Count);
@@ -149,6 +152,7 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
         {
             var client = app.Services.GetRequiredService<IHikCentralClient>();
             Failure(await client.GetVersionAsync(), HikCentralFailureKind.Connection, "HIKCENTRAL_CONNECTION_ERROR");
+            clock.AdvancePastCache();
             await AssertHealthAsync(http, "Degraded");
             Assert.Equal(3, calls.Count);
             using var live = await http.GetAsync("/alive");
@@ -184,7 +188,7 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
 
     private static async Task<WebApplication> StartClientHostAsync(Uri url, CallCount? calls = null,
         string appSecret = BackendFixtures.MockAppSecret, bool trustCertificate = true, string timeout = "00:00:04",
-        string? healthCheckTimeout = null)
+        string? healthCheckTimeout = null, TimeProvider? clock = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
         builder.WebHost.UseTestServer();
@@ -200,7 +204,7 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
         if (healthCheckTimeout is not null)
             builder.Configuration["HikCentral:HealthCheckTimeout"] = healthCheckTimeout;
         builder.AddServiceDefaults();
-        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton(clock ?? TimeProvider.System);
         builder.AddHikCentral();
         if (calls is not null)
             builder.Services.AddHttpClient(nameof(IHikCentralClient)).AddHttpMessageHandler(() => new CountingHandler(calls));
@@ -213,6 +217,16 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
     private sealed class CallCount
     {
         public int Count;
+    }
+
+    private sealed class ReadinessClock : TimeProvider
+    {
+        private long _timestamp;
+
+        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+        public override long GetTimestamp() => Interlocked.Read(ref _timestamp);
+
+        public void AdvancePastCache() => Interlocked.Add(ref _timestamp, TimeSpan.FromSeconds(30).Ticks);
     }
 
     private sealed class CountingHandler(CallCount calls) : DelegatingHandler
