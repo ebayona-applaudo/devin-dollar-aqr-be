@@ -18,6 +18,8 @@ The dashboard URL appears in the AppHost log. It links to the API and both Mailp
 
 Set `Frontend__Path` on the AppHost to the absolute path of a checkout of the frontend pnpm workspace. The AppHost then runs `pnpm install --frozen-lockfile` once and starts `apps/backoffice` and `apps/webapp` as Vite apps, passing `VITE_API_BASE_URL` (the API endpoint), `VITE_OIDC_ISSUER_URL` and `VITE_OIDC_CLIENT_ID`. Leave it unset for a backend-only run; no checkout layout is assumed. Keycloak belongs to a later ticket.
 
+Run `scripts/check-rules.sh` for the tracked-source and configuration policy checks, or `scripts/check-rules-selftest.sh` to verify that they reject the breaking samples. These commands require Bash, Git, and Python 3.8+ and do not use Docker. To also build and run the full test suite, start Docker and run `Frontend__Path=/absolute/path/to/frontend scripts/check-all.sh`.
+
 ## Local parameters and secrets
 
 Supply values via user secrets (`dotnet user-secrets set <key> <value> --project <project>`) or the environment (replace `:` with `__`). Never commit real credentials. Azure deployments are expected to source secrets from Key Vault.

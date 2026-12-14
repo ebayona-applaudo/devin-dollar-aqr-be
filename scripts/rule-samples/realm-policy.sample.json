@@ -1,0 +1,5 @@
+{
+  "passwordPolicy": "length(12)",
+  "resetPasswordAllowed": true,
+  "otpPolicyDigits": 6
+}

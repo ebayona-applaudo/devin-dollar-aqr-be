@@ -10,7 +10,7 @@ public sealed class IdentityOptions
     public TimeSpan RefreshTokenLifetime { get; init; }
     public TimeSpan LoginHistoryRetention { get; init; }
     public TimeSpan ActivationLinkLifetime { get; init; }
-    public TimeSpan PasswordResetLinkLifetime { get; init; }
+    public TimeSpan ResetLinkLifetime { get; init; }
 }
 
 public sealed class HikCentralOptions
