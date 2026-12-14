@@ -18,6 +18,7 @@ var smtp = mailpit.GetEndpoint("smtp");
 var api = builder.AddProject<Projects.AccessQr_Api>("api")
     .WithReference(database).WaitFor(database)
     .WithReference(blobs).WaitFor(blobs)
+    .WithEnvironment("Directory__Provider", "Fake")
     .WithEnvironment("Smtp__Host", ReferenceExpression.Create($"{smtp.Property(EndpointProperty.Host)}"))
     .WithEnvironment("Smtp__Port", ReferenceExpression.Create($"{smtp.Property(EndpointProperty.Port)}"))
     .WaitFor(mailpit)

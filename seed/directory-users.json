@@ -1,0 +1,102 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000001",
+    "displayName": "Sara Martínez",
+    "givenName": "Sara",
+    "surname": "Martínez",
+    "mail": "sysadmin@dollarcity.com",
+    "userPrincipalName": "sysadmin@dollarcity.com",
+    "department": "Tecnología",
+    "accountEnabled": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000002",
+    "displayName": "Bruno López",
+    "givenName": "Bruno",
+    "surname": "López",
+    "mail": "bo.limited@dollarcity.com",
+    "userPrincipalName": "bo.limited@dollarcity.com",
+    "department": "Seguridad",
+    "accountEnabled": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000003",
+    "displayName": "Beatriz Hernández",
+    "givenName": "Beatriz",
+    "surname": "Hernández",
+    "mail": "building.admin@dollarcity.com",
+    "userPrincipalName": "building.admin@dollarcity.com",
+    "department": "Operaciones de Edificios",
+    "accountEnabled": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000004",
+    "displayName": "Diego Castro",
+    "givenName": "Diego",
+    "surname": "Castro",
+    "mail": "dc.host@dollarcity.com",
+    "userPrincipalName": "dc.host@dollarcity.com",
+    "department": "Compras",
+    "accountEnabled": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000005",
+    "displayName": "Andrea Méndez",
+    "givenName": "Andrea",
+    "surname": "Méndez",
+    "mail": "approver.main@dollarcity.com",
+    "userPrincipalName": "approver.main@dollarcity.com",
+    "department": "Seguridad",
+    "accountEnabled": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000006",
+    "displayName": "Alberto Rivas",
+    "givenName": "Alberto",
+    "surname": "Rivas",
+    "mail": "approver.backup@dollarcity.com",
+    "userPrincipalName": "approver.backup@dollarcity.com",
+    "department": "Seguridad",
+    "accountEnabled": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000007",
+    "displayName": "Daniela Romero",
+    "givenName": "Daniela",
+    "surname": "Romero",
+    "mail": "dual.role@dollarcity.com",
+    "userPrincipalName": "dual.role@dollarcity.com",
+    "department": "Operaciones de Edificios",
+    "accountEnabled": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000008",
+    "displayName": "Nicolás Ortiz",
+    "givenName": "Nicolás",
+    "surname": "Ortiz",
+    "mail": "no.role@dollarcity.com",
+    "userPrincipalName": "no.role@dollarcity.com",
+    "department": "Finanzas",
+    "accountEnabled": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000009",
+    "displayName": "Irene Flores",
+    "givenName": "Irene",
+    "surname": "Flores",
+    "mail": "inactive.user@dollarcity.com",
+    "userPrincipalName": "inactive.user@dollarcity.com",
+    "department": "Recursos Humanos",
+    "accountEnabled": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000010",
+    "displayName": "Andrés Díaz",
+    "givenName": "Andrés",
+    "surname": "Díaz",
+    "mail": "ad.disabled@dollarcity.com",
+    "userPrincipalName": "ad.disabled@dollarcity.com",
+    "department": "Operaciones de Edificios",
+    "accountEnabled": false
+  }
+]

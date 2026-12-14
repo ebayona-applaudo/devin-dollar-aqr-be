@@ -37,6 +37,10 @@ public static class Infrastructure
         builder.Services.AddSingleton(TimeProvider.System);
         builder.Services.AddSingleton<IUtcClock, UtcClock>();
         builder.Services.AddScoped<IAuditWriter, AuditWriter>();
+        builder.Services.AddDbContextFactory<BusinessCodeDbContext>(options =>
+            options.UseSqlServer(connectionString,
+                sql => sql.MigrationsHistoryTable(ModuleDbContext.MigrationHistoryTable, BusinessCodeDbContext.Schema)));
+        builder.Services.AddSingleton<IBusinessCodeGenerator, BusinessCodeGenerator>();
         builder.Services.AddModuleDbContext<AuditDbContext>(connectionString, AuditDbContext.Schema);
         builder.Services.AddModuleDbContext<IdentityAccessDbContext>(connectionString, IdentityAccessDbContext.Schema);
         builder.Services.AddModuleDbContext<CatalogsDbContext>(connectionString, CatalogsDbContext.Schema);
@@ -82,6 +86,7 @@ public static class Infrastructure
     public static async Task MigrateAccessQrModulesAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
     {
         await using var scope = services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<BusinessCodeDbContext>().Database.MigrateAsync(cancellationToken);
         foreach (var type in ModuleContexts)
             await ((DbContext)scope.ServiceProvider.GetRequiredService(type)).Database.MigrateAsync(cancellationToken);
     }

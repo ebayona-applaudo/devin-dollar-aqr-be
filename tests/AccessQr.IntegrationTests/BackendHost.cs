@@ -1,8 +1,10 @@
 using AccessQr.Api;
 using AccessQr.Api.Errors;
+using AccessQr.CorporateDirectory;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
@@ -10,10 +12,13 @@ namespace AccessQr.IntegrationTests;
 
 internal static class BackendHost
 {
-    public static async Task<WebApplication> StartAsync(string connectionString, DeliveryProbe? probe = null)
+    public static async Task<WebApplication> StartAsync(string connectionString, DeliveryProbe? probe = null,
+        string environment = "Development", IReadOnlyDictionary<string, string?>? settings = null)
     {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = Environments.Development });
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.Configuration["ConnectionStrings:accessqr"] = connectionString;
+        builder.Configuration["Directory:Provider"] = nameof(DirectoryProvider.Fake);
+        builder.Configuration.AddInMemoryCollection(settings ?? new Dictionary<string, string?>());
         builder.WebHost.UseTestServer();
         builder.AddServiceDefaults();
         builder.Services.AddAccessQrErrors();
@@ -23,6 +28,7 @@ internal static class BackendHost
         {
             options.Discovery.IncludeAssembly(typeof(BackendHost).Assembly);
         });
+        builder.AddCorporateDirectory();
 
         var app = builder.Build();
         try

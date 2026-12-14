@@ -13,13 +13,6 @@ public sealed class IdentityOptions
     public TimeSpan PasswordResetLinkLifetime { get; init; }
 }
 
-public sealed class DirectoryOptions
-{
-    public const string Section = "Directory";
-
-    public TimeSpan DeactivationInterval { get; init; }
-}
-
 public sealed class HikCentralOptions
 {
     public const string Section = "HikCentral";

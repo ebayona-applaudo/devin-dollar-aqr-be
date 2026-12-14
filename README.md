@@ -30,7 +30,8 @@ Supply values via user secrets (`dotnet user-secrets set <key> <value> --project
 | API | `Smtp:Host`, `Smtp:Port`, `Smtp:Username`, `Smtp:Password` | AppHost injects the host and port; Mailpit requires no authentication |
 | API | `HikCentral:BaseUrl`, `HikCentral:AppKey`, `HikCentral:AppSecret`, `HikCentral:UserId` | AppHost injects local mock settings; otherwise blank |
 | API | `HikCentral:TrustDevelopmentCertificate` | On in Development, off by default; only allowed in Development or Testing |
-| API | `MicrosoftGraph:TenantId`, `MicrosoftGraph:ClientId`, `MicrosoftGraph:ClientSecret` | Blank |
+| API | `MicrosoftGraph:TenantId`, `MicrosoftGraph:ClientId`, `MicrosoftGraph:ClientSecret` | Blank; required when `Directory:Provider` is `Graph` |
+| API | `Directory:Provider` | `Graph`; `Fake` in Development, the AppHost and the tests |
 | API | `Keycloak:ClientId`, `Keycloak:ClientSecret` | Blank |
 
 The API's `appsettings.json` defines the non-secret policy defaults. Refresh-token expiry must be capped by maximum session expiry when authentication is implemented.
@@ -46,6 +47,15 @@ docker build -f HikCentralMock/Dockerfile -t accessqr-hikcentral-mock:local . &&
 ```
 
 The mock generates a development certificate on startup. To trust just this instance with curl, run `docker cp hikcentral-mock:/tmp/hikcentral-mock.pem ./hikcentral-mock.pem` and use `curl --cacert ./hikcentral-mock.pem https://localhost:8443/health`. The `/artemis/api/` operations require signed POST requests. Unsigned `POST /mock/reset` restores the default seed; send `{"seed":"empty"}` to load an empty catalog instead. Keep `HikCentralMock/Seeds/default.json` in sync with U04.1's backend profile seed. Do not deploy this mock or configure a real HikCentral instance with its local credentials.
+
+## Corporate directory
+
+Modules, jobs and the notification sender read Dollarcity's directory through `ICorporateDirectory` (`src/AccessQr.CorporateDirectory`), never Microsoft Graph or the seed file directly. `Directory:Provider` picks the adapter:
+
+- `Graph` reads Microsoft Entra ID through Microsoft Graph with the application permission `User.Read.All`, using the `MicrosoftGraph` client credentials.
+- `Fake` serves the employees in `seed/directory-users.json` (path set by `Directory:SeedPath`). The API refuses to start with `Fake` in Production, or with a seed that has a duplicated mail or a domain outside `Directory:EmployeeDomains` and `Directory:ApproverDomains`. Tests can switch the fake to unavailable or toggle an account through `FakeCorporateDirectory`.
+
+The port applies no domain rules; features check emails against the two domain lists. Searches need at least 2 characters, match the display name anywhere and the mail and user principal name from the start (as Graph `$search` does), and return at most 20 users ordered by display name. A directory that is unreachable, answers HTTP 5xx or does not answer within `Directory:CallTimeout` (10 seconds) is reported as unavailable, with the reason `Unreachable` or `Timeout`.
 
 ## Modules and migrations
 
@@ -64,3 +74,9 @@ ConnectionStrings__accessqr='Server=localhost;Database=accessqr;Integrated Secur
 ```
 
 Use the corresponding module project and context for other modules. Each context uses its own schema and migration history table. The blank modules have no business tables until their feature tickets add them.
+
+## Entity keys and business codes
+
+Domain entities inherit from `Entity`, which assigns a UUID v7 before persistence. Keys sort by creation order within a process when compared as .NET GUIDs. SQL Server uses a different sort order for `uniqueidentifier`; sort by an explicit creation timestamp in database queries that need chronological order.
+
+The shared `BusinessCodeDbContext` migration provisions the global SQL Server sequences in the `identifiers` schema. Inject `IBusinessCodeGenerator` to allocate a code once at record creation; for requests, pass the creation timestamp, whose UTC year becomes part of the code without resetting the sequence. SQL Server can leave gaps on failure or rollback. Features that add coded tables should enforce uniqueness with a unique index and allocate any seed codes from the same sequence (or restart it above the highest seeded number).
