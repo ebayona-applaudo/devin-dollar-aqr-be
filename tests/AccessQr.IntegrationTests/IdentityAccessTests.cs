@@ -95,6 +95,36 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
     }
 
     [Fact]
+    public async Task Backoffice_RP_initiated_logout_revokes_the_browser_sessions_refresh_token()
+    {
+        using var browser = new KeycloakBrowser();
+        var session = await Keycloak.SignInAsync(browser, "sysadmin@dollarcity.com",
+            Keycloak.MicrosoftUserPassword, otpSecret: null, idpHint: "microsoft");
+        Assert.NotNull(session.IdToken);
+        Assert.NotNull(session.RefreshToken);
+
+        const string callback = "http://localhost:5173/";
+        const string oidcPath = "realms/accessqr/protocol/openid-connect/";
+        var logout = new Uri(Keycloak.BaseUrl, oidcPath + "logout?" +
+            $"id_token_hint={Uri.EscapeDataString(session.IdToken)}" +
+            $"&post_logout_redirect_uri={Uri.EscapeDataString(callback)}&state=backoffice-logout");
+        var result = await browser.FollowAsync(HttpMethod.Get, logout, null, callback);
+        Assert.Equal(callback + "?state=backoffice-logout", result.Url.AbsoluteUri);
+
+        using var http = new HttpClient();
+        using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+        {
+            ["grant_type"] = "refresh_token",
+            ["client_id"] = KeycloakFixture.BackofficeClient,
+            ["refresh_token"] = session.RefreshToken
+        });
+        using var response = await http.PostAsync(new Uri(Keycloak.BaseUrl, oidcPath + "token"), form);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var error = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("invalid_grant", error.GetProperty("error").GetString());
+    }
+
+    [Fact]
     public async Task Brokered_sign_in_links_an_existing_local_account_by_email_instead_of_creating_another()
     {
         using var admin = await Keycloak.CreateAdminClientAsync();
