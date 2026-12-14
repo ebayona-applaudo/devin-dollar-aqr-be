@@ -1,22 +1,201 @@
 {
+  "permissionModules": [
+    {
+      "code": "ROLES_ADMINISTRATION",
+      "name": "Administración de Rol",
+      "actions": [
+        {
+          "action": "READ",
+          "label": "Ver"
+        },
+        {
+          "action": "CREATE",
+          "label": "Crear",
+          "requiredAction": "READ"
+        },
+        {
+          "action": "UPDATE",
+          "label": "Editar",
+          "requiredAction": "READ"
+        },
+        {
+          "action": "ACTIVATE",
+          "label": "Activar",
+          "requiredAction": "READ"
+        },
+        {
+          "action": "DEACTIVATE",
+          "label": "Desactivar",
+          "requiredAction": "READ"
+        },
+        {
+          "action": "ARCHIVE",
+          "label": "Archivar",
+          "requiredAction": "READ"
+        },
+        {
+          "action": "UNARCHIVE",
+          "label": "Desarchivar",
+          "requiredAction": "READ"
+        }
+      ]
+    },
+    {
+      "code": "USERS_ADMINISTRATION",
+      "name": "Administración de Usuarios",
+      "actions": [
+        {
+          "action": "READ",
+          "label": "Ver"
+        },
+        {
+          "action": "CREATE",
+          "label": "Crear",
+          "requiredAction": "READ"
+        },
+        {
+          "action": "UPDATE",
+          "label": "Editar",
+          "requiredAction": "READ"
+        },
+        {
+          "action": "ACTIVATE",
+          "label": "Activar",
+          "requiredAction": "READ"
+        },
+        {
+          "action": "DEACTIVATE",
+          "label": "Desactivar",
+          "requiredAction": "READ"
+        },
+        {
+          "action": "ARCHIVE",
+          "label": "Archivar",
+          "requiredAction": "READ"
+        },
+        {
+          "action": "UNARCHIVE",
+          "label": "Desarchivar",
+          "requiredAction": "READ"
+        }
+      ]
+    },
+    {
+      "code": "BUILDING_ADMINS_ADMINISTRATION",
+      "name": "Administración de Administradores de Edificio",
+      "actions": [
+        {
+          "action": "READ",
+          "label": "Ver"
+        },
+        {
+          "action": "CREATE",
+          "label": "Crear",
+          "requiredAction": "READ"
+        },
+        {
+          "action": "UPDATE",
+          "label": "Editar",
+          "requiredAction": "READ"
+        }
+      ]
+    },
+    {
+      "code": "VISIT_FORM_CONFIGURATION",
+      "name": "Configuración de Formulario de Visitas",
+      "actions": [
+        {
+          "action": "READ",
+          "label": "Ver campos requeridos del formulario"
+        },
+        {
+          "action": "UPDATE",
+          "label": "Editar campos requeridos del formulario",
+          "requiredAction": "READ"
+        }
+      ]
+    },
+    {
+      "code": "CATALOGS",
+      "name": "Catálogos",
+      "actions": [
+        {
+          "action": "READ_BUILDINGS",
+          "label": "Ver catálogo de edificios"
+        },
+        {
+          "action": "UPDATE_BUILDINGS",
+          "label": "Editar catálogo de edificios",
+          "requiredAction": "READ_BUILDINGS"
+        },
+        {
+          "action": "READ_HIKCENTRAL_PROFILES",
+          "label": "Ver catálogo de perfiles de HikCentral"
+        },
+        {
+          "action": "UPDATE_HIKCENTRAL_PROFILES",
+          "label": "Editar catálogo de perfiles de HikCentral",
+          "requiredAction": "READ_HIKCENTRAL_PROFILES"
+        },
+        {
+          "action": "ASSIGN_AREA_HIKCENTRAL_PROFILES",
+          "label": "Asignar áreas a perfiles de HikCentral",
+          "requiredAction": "READ_HIKCENTRAL_PROFILES"
+        }
+      ]
+    },
+    {
+      "code": "HISTORY",
+      "name": "Historial",
+      "actions": [
+        {
+          "action": "READ_LOGIN_HISTORY",
+          "label": "Ver historial de inicios de sesión"
+        },
+        {
+          "action": "READ_QR_HISTORY",
+          "label": "Ver historial de uso de QR"
+        },
+        {
+          "action": "READ_APPROVAL_HISTORY",
+          "label": "Ver historial de aprobación"
+        }
+      ]
+    }
+  ],
   "backofficeRoles": [
     {
       "name": "Administrador del Sistema",
       "description": "Acceso completo a la configuración del Backoffice.",
       "status": "Active",
-      "protected": true
+      "protected": true,
+      "allPermissions": true
     },
     {
       "name": "Consulta de catálogos e historial",
       "description": "Solo Ver de Catálogos y los tres historiales.",
       "status": "Active",
-      "protected": false
+      "protected": false,
+      "permissions": [
+        "CATALOGS:READ_BUILDINGS",
+        "CATALOGS:READ_HIKCENTRAL_PROFILES",
+        "HISTORY:READ_LOGIN_HISTORY",
+        "HISTORY:READ_QR_HISTORY",
+        "HISTORY:READ_APPROVAL_HISTORY"
+      ]
     },
     {
       "name": "Supervisor de accesos",
       "description": "Rol de Backoffice de los usuarios de prueba con más de un rol.",
       "status": "Active",
-      "protected": false
+      "protected": false,
+      "permissions": [
+        "CATALOGS:READ_BUILDINGS",
+        "CATALOGS:READ_HIKCENTRAL_PROFILES",
+        "HISTORY:READ_LOGIN_HISTORY",
+        "HISTORY:READ_QR_HISTORY",
+        "HISTORY:READ_APPROVAL_HISTORY"
+      ]
     }
   ],
   "users": [

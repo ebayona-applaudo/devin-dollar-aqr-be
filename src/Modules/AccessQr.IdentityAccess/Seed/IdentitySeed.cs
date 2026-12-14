@@ -8,7 +8,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AccessQr.IdentityAccess.Seed;
 
-public sealed record IdentitySeed(IReadOnlyList<SeedRole> BackofficeRoles, IReadOnlyList<SeedUser> Users)
+public sealed record IdentitySeed(IReadOnlyList<SeedRole> BackofficeRoles, IReadOnlyList<SeedUser> Users,
+    IReadOnlyList<SeedPermissionModule>? PermissionModules = null)
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -41,6 +42,52 @@ public sealed record IdentitySeed(IReadOnlyList<SeedRole> BackofficeRoles, IRead
             Audit(nameof(BackofficeRole), role.Id, seedRole);
         }
 
+        var modules = await db.PermissionModules.ToDictionaryAsync(module => module.Code, cancellationToken);
+        var actions = (await db.Permissions.ToListAsync(cancellationToken))
+            .ToDictionary(action => (action.ModuleId, action.Action));
+        var catalog = new Dictionary<string, Permission>(StringComparer.Ordinal);
+        foreach (var (seedModule, index) in (PermissionModules ?? []).Select((module, index) => (module, index)))
+        {
+            if (!modules.TryGetValue(seedModule.Code, out var module))
+            {
+                module = new PermissionModule(seedModule.Code, seedModule.Name, index);
+                db.PermissionModules.Add(module);
+                Audit(nameof(PermissionModule), module.Id, new { module.Code, module.Name, module.Order });
+            }
+
+            foreach (var (seedAction, order) in seedModule.Actions.Select((action, order) => (action, order)))
+            {
+                if (!actions.TryGetValue((module.Id, seedAction.Action), out var action))
+                {
+                    action = new Permission(module.Id, seedAction.Action, seedAction.Label, order, seedAction.RequiredAction);
+                    db.Permissions.Add(action);
+                    Audit(nameof(Permission), action.Id,
+                        new { module.Code, action.Action, action.Label, action.Order, action.RequiredAction });
+                }
+                catalog.Add($"{module.Code}:{action.Action}", action);
+            }
+        }
+
+        var initializedGrants = (await db.Set<AuditRecord>()
+            .Where(record => record.Action == "seed" && record.EntityType == nameof(RolePermission))
+            .Select(record => record.EntityId).ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
+        var existingGrants = (await db.RolePermissions.ToListAsync(cancellationToken))
+            .GroupBy(grant => grant.RoleId)
+            .ToDictionary(group => group.Key, group => group.Select(grant => grant.PermissionId).ToHashSet());
+        foreach (var seedRole in BackofficeRoles)
+        {
+            var role = roles[seedRole.Name];
+            if (initializedGrants.Contains(role.Id.ToString()))
+                continue;
+            IEnumerable<string> permissions = seedRole.AllPermissions ? catalog.Keys : seedRole.Permissions ?? [];
+            var granted = existingGrants.GetValueOrDefault(role.Id);
+            var added = permissions.Where(code => granted?.Contains(catalog[code].Id) != true).ToArray();
+            if (added.Length == 0)
+                continue;
+            db.RolePermissions.AddRange(added.Select(code => new RolePermission(role.Id, catalog[code].Id)));
+            Audit(nameof(RolePermission), role.Id, new { role.Name, Permissions = added });
+        }
+
         var existing = await db.Users.Select(user => user.Email).ToListAsync(cancellationToken);
         var emails = existing.ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var seedUser in Users.Where(user => !emails.Contains(user.Email)))
@@ -69,6 +116,28 @@ public sealed record IdentitySeed(IReadOnlyList<SeedRole> BackofficeRoles, IRead
         if (roleNames.Count != BackofficeRoles.Count)
             throw new InvalidOperationException($"Seed file '{path}' repeats a Backoffice role name.");
 
+        var codes = new HashSet<string>(StringComparer.Ordinal);
+        var modules = PermissionModules ?? [];
+        if (modules.Select(module => module.Code).Distinct(StringComparer.Ordinal).Count() != modules.Count)
+            throw new InvalidOperationException($"Seed file '{path}' repeats a permission module.");
+        foreach (var module in modules)
+        {
+            var actions = module.Actions.ToDictionary(action => action.Action, StringComparer.Ordinal);
+            foreach (var action in module.Actions)
+            {
+                codes.Add($"{module.Code}:{action.Action}");
+                if (action.RequiredAction is { } required &&
+                    (!actions.TryGetValue(required, out var prerequisite) || prerequisite.RequiredAction is not null))
+                    throw new InvalidOperationException($"Seed file '{path}' has an invalid base permission in '{module.Code}'.");
+            }
+        }
+        foreach (var role in BackofficeRoles)
+        {
+            if (role.Permissions is { } grants && (grants.Distinct(StringComparer.Ordinal).Count() != grants.Count
+                || grants.Any(code => !codes.Contains(code))))
+                throw new InvalidOperationException($"Seed file '{path}' has duplicate or unknown grants for '{role.Name}'.");
+        }
+
         var emails = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var user in Users)
         {
@@ -80,7 +149,12 @@ public sealed record IdentitySeed(IReadOnlyList<SeedRole> BackofficeRoles, IRead
     }
 }
 
-public sealed record SeedRole(string Name, string Description, RoleStatus Status, bool Protected);
+public sealed record SeedRole(string Name, string Description, RoleStatus Status, bool Protected,
+    bool AllPermissions, IReadOnlyList<string>? Permissions);
+
+public sealed record SeedPermissionModule(string Code, string Name, IReadOnlyList<SeedPermission> Actions);
+
+public sealed record SeedPermission(string Action, string Label, string? RequiredAction);
 
 public sealed record SeedUser(string Email, string GivenName, string Surname, string? Department,
     UserOrigin Origin, UserStatus Status, IReadOnlyList<string> BackofficeRoles);

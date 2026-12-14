@@ -11,6 +11,9 @@ public sealed class IdentityAccessDbContext(DbContextOptions<IdentityAccessDbCon
 
     public DbSet<User> Users => Set<User>();
     public DbSet<BackofficeRole> BackofficeRoles => Set<BackofficeRole>();
+    public DbSet<PermissionModule> PermissionModules => Set<PermissionModule>();
+    public DbSet<Permission> Permissions => Set<Permission>();
+    public DbSet<RolePermission> RolePermissions => Set<RolePermission>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -41,5 +44,22 @@ public sealed class IdentityAccessDbContext(DbContextOptions<IdentityAccessDbCon
         role.HasIndex(r => r.Name).IsUnique();
         role.Property(r => r.Description).HasMaxLength(512);
         role.Property(r => r.Status).HasConversion<string>().HasMaxLength(16);
+
+        var module = modelBuilder.Entity<PermissionModule>();
+        module.Property(m => m.Code).HasMaxLength(64);
+        module.Property(m => m.Name).HasMaxLength(128);
+        module.HasIndex(m => m.Code).IsUnique();
+
+        var permission = modelBuilder.Entity<Permission>();
+        permission.Property(p => p.Action).HasMaxLength(64);
+        permission.Property(p => p.Label).HasMaxLength(128);
+        permission.Property(p => p.RequiredAction).HasMaxLength(64);
+        permission.HasIndex(p => new { p.ModuleId, p.Action }).IsUnique();
+        permission.HasOne(p => p.Module).WithMany().HasForeignKey(p => p.ModuleId);
+
+        var grant = modelBuilder.Entity<RolePermission>();
+        grant.HasKey(g => new { g.RoleId, g.PermissionId });
+        grant.HasOne<BackofficeRole>().WithMany().HasForeignKey(g => g.RoleId);
+        grant.HasOne(g => g.Permission).WithMany().HasForeignKey(g => g.PermissionId);
     }
 }
