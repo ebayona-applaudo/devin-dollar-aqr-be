@@ -1,11 +1,16 @@
 using System.Globalization;
+using System.Net;
 using System.Reflection;
+using AccessQr.Audit.Commands;
 using AccessQr.Audit.Persistence;
 using AccessQr.Catalogs.Persistence;
 using AccessQr.Credentials.Persistence;
 using AccessQr.IdentityAccess.Commands;
+using AccessQr.IdentityAccess.Domain;
 using AccessQr.IdentityAccess.Permissions;
 using AccessQr.IdentityAccess.Persistence;
+using AccessQr.IdentityAccess.Queries;
+using AccessQr.IdentityAccess.Roles;
 using AccessQr.IdentityAccess.Seed;
 using AccessQr.Notifications.Persistence;
 using AccessQr.People.Persistence;
@@ -15,7 +20,9 @@ using AccessQr.SharedKernel.Time;
 using AccessQr.SharedKernel.Validation;
 using AccessQr.Visits.Persistence;
 using JasperFx;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Wolverine;
 using Wolverine.EntityFrameworkCore;
 using Wolverine.SqlServer;
@@ -50,7 +57,44 @@ public static class Infrastructure
             ?? (builder.Environment.IsDevelopment() ? ["http://localhost:5173", "http://localhost:5174"] : []);
         builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
             policy.WithOrigins(allowedOrigins).AllowAnyMethod().AllowAnyHeader()));
+        builder.Services.Configure<ForwardedHeadersOptions>(options =>
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            options.ForwardLimit = 1;
+            options.KnownProxies.Clear();
+            options.KnownIPNetworks.Clear();
+            var proxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
+            foreach (var proxy in proxies)
+            {
+                if (IPAddress.TryParse(proxy, out var address))
+                    options.KnownProxies.Add(address);
+            }
+        });
         builder.Services.AddScoped<IAuditWriter, AuditWriter>();
+        builder.Services.AddOptions<LoginPlatformOptions>().BindConfiguration("Identity");
+        builder.Services.AddSingleton<LoginPlatformResolver>();
+        builder.Services.TryAddScoped<IWebAppRoleResolver, EmptyWebAppRoleResolver>();
+        builder.Services.AddScoped<ILoginHistoryUserLookup, LoginHistoryUserLookup>();
+        builder.Services.AddScoped<ILoginRecordWriter, LoginRecordWriter>();
+        var purgeConnectionString = builder.Configuration.GetConnectionString("accessqr_audit_purge");
+        builder.Services.AddOptions<LoginHistoryRetentionOptions>()
+            .Configure(options =>
+            {
+                var retention = builder.Configuration.GetValue<TimeSpan?>("Identity:LoginHistoryRetention");
+                if (retention is { } configured && configured > TimeSpan.Zero)
+                    options.Retention = configured;
+                var purgeTime = builder.Configuration.GetValue<TimeOnly?>("Identity:LoginHistoryPurgeUtc");
+                if (purgeTime is { } configuredTime)
+                    options.PurgeTimeUtc = configuredTime;
+                options.MessagingConnectionString = connectionString;
+                options.PurgeConnectionString = string.IsNullOrWhiteSpace(purgeConnectionString)
+                    ? (builder.Environment.IsDevelopment() ? connectionString : string.Empty)
+                    : purgeConnectionString;
+            })
+            .Validate(options => !string.IsNullOrWhiteSpace(options.PurgeConnectionString),
+                "ConnectionStrings:accessqr_audit_purge must be configured outside Development.")
+            .ValidateOnStart();
+        builder.Services.AddSingleton<ILoginRecordPurgeStore, SqlLoginRecordPurgeStore>();
         builder.Services.AddDbContextFactory<BusinessCodeDbContext>(options =>
             options.UseSqlServer(connectionString,
                 sql => sql.MigrationsHistoryTable(ModuleDbContext.MigrationHistoryTable, BusinessCodeDbContext.Schema)));
