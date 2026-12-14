@@ -1,0 +1,7 @@
+**
+!Directory.Build.props
+!Directory.Packages.props
+!HikCentralMock/
+!HikCentralMock/**
+HikCentralMock/bin/**
+HikCentralMock/obj/**

@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Configuration;
+
 var builder = DistributedApplication.CreateBuilder(args);
 
 var sql = builder.AddSqlServer("sql").WithImageTag("2022-latest");
@@ -20,6 +22,29 @@ var api = builder.AddProject<Projects.AccessQr_Api>("api")
     .WithEnvironment("Smtp__Port", ReferenceExpression.Create($"{smtp.Property(EndpointProperty.Port)}"))
     .WaitFor(mailpit)
     .WithHttpHealthCheck("/health");
+
+if (builder.ExecutionContext.IsRunMode)
+{
+    const string mockAppKey = "local-hikcentral-key";
+    const string mockAppSecret = "local-hikcentral-secret";
+    var backendRoot = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "../.."));
+    var hikCentral = builder.AddDockerfile("hikcentral-mock", backendRoot, "HikCentralMock/Dockerfile")
+        .WithHttpsEndpoint(targetPort: 8443, name: "https")
+        .WithEnvironment("HikCentral__AppKey", mockAppKey)
+        .WithEnvironment("HikCentral__AppSecret", mockAppSecret);
+
+    if (builder.Configuration.GetValue<bool>("HikCentralMock:PersistData"))
+    {
+        hikCentral.WithVolume("accessqr-hikcentral-mock", "/data")
+            .WithEnvironment("Mock__DatabasePath", "/data/hikcentral.sqlite");
+    }
+
+    api.WithEnvironment("HikCentral__BaseUrl", hikCentral.GetEndpoint("https"))
+        .WithEnvironment("HikCentral__AppKey", mockAppKey)
+        .WithEnvironment("HikCentral__AppSecret", mockAppSecret)
+        .WithEnvironment("HikCentral__UserId", string.Empty)
+        .WaitFor(hikCentral);
+}
 
 var frontendPath = builder.Configuration["Frontend:Path"];
 if (!string.IsNullOrWhiteSpace(frontendPath))

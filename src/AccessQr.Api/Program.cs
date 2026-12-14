@@ -7,7 +7,11 @@ builder.AddServiceDefaults();
 builder.AddAccessQrInfrastructure();
 builder.Services.AddOptions<IdentityOptions>().BindConfiguration(IdentityOptions.Section);
 builder.Services.AddOptions<DirectoryOptions>().BindConfiguration(DirectoryOptions.Section);
-builder.Services.AddOptions<HikCentralOptions>().BindConfiguration(HikCentralOptions.Section);
+builder.Services.AddOptions<HikCentralOptions>().BindConfiguration(HikCentralOptions.Section)
+    .Validate(options => !options.TrustDevelopmentCertificate
+        || builder.Environment.IsDevelopment() || builder.Environment.IsEnvironment("Testing"),
+        "HikCentral development certificate trust is only allowed in Development or Testing.")
+    .ValidateOnStart();
 builder.Services.AddOptions<CredentialOptions>().BindConfiguration(CredentialOptions.Section);
 builder.Services.AddOptions<PeopleOptions>().BindConfiguration(PeopleOptions.Section);
 builder.Services.AddOptions<EmailOptions>().BindConfiguration(EmailOptions.Section);
