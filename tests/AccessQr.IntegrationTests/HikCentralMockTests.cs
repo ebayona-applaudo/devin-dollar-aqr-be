@@ -23,6 +23,42 @@ public sealed class HikCentralMockTests(BackendFixtures fixtures)
     private const string Start = "2021-05-09T15:00:00+08:00";
     private const string End = "2021-05-14T15:00:00+08:00";
 
+    [Theory]
+    [InlineData("1479968678000", null)]
+    [InlineData(null, null)]
+    [InlineData("2021-05-09T07:00:00Z", "client-nonce")]
+    public async Task Accepts_signatures_without_requiring_timestamp_or_nonce_formats(string? timestamp, string? nonce)
+    {
+        using var client = await fixtures.CreateMockClientAsync();
+        const string contentType = "text/plain;charset=UTF-8";
+        using var request = new HttpRequestMessage(HttpMethod.Post, Version) { Content = new ByteArrayContent([]) };
+        request.Headers.Add("Accept", "*/*");
+        request.Content.Headers.TryAddWithoutValidation("Content-Type", contentType);
+
+        var signedHeaders = new List<(string Name, string Value)>
+        {
+            ("header-a", "A"),
+            ("header-b", "b"),
+            ("x-ca-key", BackendFixtures.MockAppKey)
+        };
+        if (nonce is not null)
+            signedHeaders.Add(("x-ca-nonce", nonce));
+        if (timestamp is not null)
+            signedHeaders.Add(("x-ca-timestamp", timestamp));
+        foreach (var (name, value) in signedHeaders)
+            request.Headers.Add(name, value);
+
+        request.Headers.Add("X-Ca-Signature-Headers", string.Join(',', signedHeaders.Select(header => header.Name)));
+        var headerLines = string.Join('\n', signedHeaders.Select(header => $"{header.Name}:{header.Value}"));
+        var canonical = $"POST\n*/*\n{contentType}\n{headerLines}\n{Version}";
+        request.Headers.Add("X-Ca-Signature", Convert.ToBase64String(HMACSHA256.HashData(
+            Encoding.UTF8.GetBytes(BackendFixtures.MockAppSecret), Encoding.UTF8.GetBytes(canonical))));
+
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("V3.0.1", Text(Success(await response.Content.ReadFromJsonAsync<JsonElement>()), "softVersion"));
+    }
+
     [Fact]
     public async Task Reservations_round_trip_over_trusted_https_and_delete()
     {

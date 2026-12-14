@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http.Features;
@@ -27,9 +26,7 @@ public static class ArtemisSignature
         if (string.IsNullOrWhiteSpace(signature))
             return Wire.Error("0x02401002", "No signature");
 
-        if (!long.TryParse(headers["X-Ca-Timestamp"], NumberStyles.None, CultureInfo.InvariantCulture, out _)
-            || !Guid.TryParseExact(headers["X-Ca-Nonce"], "D", out _)
-            || !headers.ContainsKey("Accept") || !headers.ContainsKey("Content-Type")
+        if (!headers.ContainsKey("Accept") || !headers.ContainsKey("Content-Type")
             || !TryBuildStringToSign(request, out var canonical))
             return Wire.Error("0x02401003", "Invalid signature");
 
