@@ -12,7 +12,7 @@ CONNECTION_PASSWORD = re.compile(
 )
 JSON_COMMENT = r"//[^\n]*|/\*[\s\S]*?\*/"
 JSON_TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|' + JSON_COMMENT)
-JSON_GAP = rf"(?:\s+|{JSON_COMMENT})*"
+JSON_GAP = rf"\s*(?:(?:{JSON_COMMENT})\s*)*"
 JSON_VALUE = re.compile(rf"{JSON_GAP}:{JSON_GAP}")
 ENV_ASSIGNMENT = re.compile(
     r"""\s*(?:export\s+)?([\w.-]+)\s*=\s*("(?:[^"\\]|\\.)*"|'[^']*'|[^#]*?)\s*(?:#.*)?"""

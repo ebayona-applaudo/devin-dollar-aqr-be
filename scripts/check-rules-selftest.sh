@@ -29,6 +29,15 @@ stage_sample Comments.cs src/SelfTest/Comments.cs
 (cd -- "$sandbox" && "$script_dir/check-rules.sh")
 printf 'src/SelfTest/Comments.cs: comment-only lines accepted.\n'
 
+expect_success() {
+    local sample=$1 target=$2
+    stage_sample "$sample" "$target"
+    (cd -- "$sandbox" && python3 -c 'import subprocess, sys; subprocess.run([sys.argv[1]], check=True, timeout=10)' "$script_dir/check-rules.sh")
+    printf '%s: accepted by rule checks.\n' "$target"
+    git -C "$sandbox" rm --force --quiet -- "$target"
+}
+
+expect_success appsettings-nested.sample.json appsettings.NestedSelfTest.json
 expect_failure appsettings.sample.json appsettings.SelfTest.json secrets
 expect_failure appsettings-pwd.sample.json appsettings.PwdSelfTest.json secrets
 expect_failure env.sample .env secrets
