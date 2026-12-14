@@ -24,7 +24,7 @@ var api = builder.AddProject<Projects.AccessQr_Api>("api")
 var frontendPath = builder.Configuration["Frontend:Path"];
 if (!string.IsNullOrWhiteSpace(frontendPath))
 {
-    var oidcIssuerUrl = builder.AddParameter("oidc-issuer-url", "http://localhost:8080/realms/accessqr");
+    var oidcIssuerUrl = AddParameterWithDefault("oidc-issuer-url", "http://localhost:8080/realms/accessqr");
     var install = builder.AddExecutable("frontend-install", "pnpm", frontendPath, "install", "--frozen-lockfile");
 
     AddWebApp("backoffice", "accessqr-backoffice");
@@ -32,7 +32,7 @@ if (!string.IsNullOrWhiteSpace(frontendPath))
 
     void AddWebApp(string name, string defaultClientId)
     {
-        var clientId = builder.AddParameter($"{name}-oidc-client-id", defaultClientId);
+        var clientId = AddParameterWithDefault($"{name}-oidc-client-id", defaultClientId);
         builder.AddViteApp(name, Path.Combine(frontendPath, "apps", name))
             .WithPnpm(install: false)
             .WaitForCompletion(install)
@@ -41,6 +41,9 @@ if (!string.IsNullOrWhiteSpace(frontendPath))
             .WithEnvironment("VITE_OIDC_CLIENT_ID", clientId)
             .WaitFor(api);
     }
+
+    IResourceBuilder<ParameterResource> AddParameterWithDefault(string name, string defaultValue) =>
+        builder.AddParameter(name, builder.Configuration[$"Parameters:{name}"] ?? defaultValue);
 }
 
 builder.Build().Run();
