@@ -107,7 +107,9 @@ internal sealed class HikCentralClient(HttpClient http, IOptions<HikCentralOptio
 
         using var timeout = new CancellationTokenSource(_settings.CallTimeout, clock);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(token, timeout.Token);
-        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(url, path))
+        var artemisUri = new Uri(url, path);
+        var requestUri = new UriBuilder(artemisUri) { Path = url.AbsolutePath.TrimEnd('/') + artemisUri.AbsolutePath }.Uri;
+        using var request = new HttpRequestMessage(HttpMethod.Post, requestUri)
         {
             Content = new ByteArrayContent(payload)
         };
@@ -119,7 +121,7 @@ internal sealed class HikCentralClient(HttpClient http, IOptions<HikCentralOptio
         {
             if (Present(_settings.UserId))
                 request.Headers.Add("userId", _settings.UserId);
-            signature = ArtemisRequestSigner.Sign(request, _settings.AppKey, _settings.AppSecret, clock.GetUtcNow());
+            signature = ArtemisRequestSigner.Sign(request, artemisUri, _settings.AppKey, _settings.AppSecret, clock.GetUtcNow());
         }
         catch (FormatException)
         {

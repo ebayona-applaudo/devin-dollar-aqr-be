@@ -29,7 +29,7 @@ public sealed class HikCentralClientTests
         request.Headers.Add("X-Ca-Timestamp", "1479968678000");
         request.Headers.Add("X-Ca-Signature-Headers", "header-a,header-b,x-ca-key,x-ca-timestamp");
 
-        var canonical = ArtemisRequestSigner.BuildStringToSign(request);
+        var canonical = ArtemisRequestSigner.BuildStringToSign(request, request.RequestUri!);
         Assert.Equal("""
             POST
             */*
@@ -42,6 +42,25 @@ public sealed class HikCentralClientTests
             """, canonical);
         Assert.Equal("969TwsVm4e1WsDnDDN09T21d/E66PCE7wNz/7AVhVQ0=",
             ArtemisRequestSigner.ComputeSignature(canonical, "known-test-secret"));
+    }
+
+    [Theory]
+    [InlineData("https://host/gateway/")]
+    [InlineData("https://host/gateway")]
+    public async Task Routes_through_gateway_prefix_but_signs_the_Artemis_path(string baseUrl)
+    {
+        using var http = new HttpClient(new StubHandler(request =>
+        {
+            Assert.Equal("https://host/gateway" + VersionPath, request.RequestUri!.AbsoluteUri);
+            var canonical = $"POST\napplication/json\napplication/json;charset=UTF-8\n"
+                + $"x-ca-key:{Key}\nx-ca-nonce:{Header(request, "X-Ca-Nonce")}\n"
+                + $"x-ca-timestamp:1479968678000\n{VersionPath}";
+            Assert.Equal(ArtemisRequestSigner.ComputeSignature(canonical, Secret), Header(request, "X-Ca-Signature"));
+            return Version();
+        }));
+
+        var result = await Client(http, baseUrl: baseUrl).GetVersionAsync();
+        Assert.IsType<HikCentralResult<HikCentralVersion>.Success>(result);
     }
 
     [Theory]
@@ -65,7 +84,7 @@ public sealed class HikCentralClientTests
             Assert.Equal(Key, Header(request, "X-Ca-Key"));
             Assert.True(Guid.TryParse(Header(request, "X-Ca-Nonce"), out _));
             Assert.Equal("1479968678000", Header(request, "X-Ca-Timestamp"));
-            Assert.Equal(ArtemisRequestSigner.ComputeSignature(ArtemisRequestSigner.BuildStringToSign(request), Secret),
+            Assert.Equal(ArtemisRequestSigner.ComputeSignature(ArtemisRequestSigner.BuildStringToSign(request, request.RequestUri), Secret),
                 Header(request, "X-Ca-Signature"));
             return Version();
         }));
@@ -183,10 +202,10 @@ public sealed class HikCentralClientTests
     }
 
     private static HikCentralClient Client(HttpClient http, TimeSpan[]? delays = null, string userId = "",
-        TimeProvider? clock = null, CaptureLogger? logger = null) =>
+        TimeProvider? clock = null, CaptureLogger? logger = null, string baseUrl = "https://localhost") =>
         new(http, Options.Create(new HikCentralOptions
         {
-            BaseUrl = new Uri("https://localhost"),
+            BaseUrl = new Uri(baseUrl),
             AppKey = Key,
             AppSecret = Secret,
             UserId = userId,
