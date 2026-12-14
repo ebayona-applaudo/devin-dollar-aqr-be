@@ -33,7 +33,6 @@ Supply values via user secrets (`dotnet user-secrets set <key> <value> --project
 | AppHost | `Parameters:tenant-admin-otp-secret`, `Parameters:ext-host-otp-secret` | Generated and saved on first run; one-time-code secrets of the external accounts (the authenticator key is the secret in Base32) |
 | AppHost | `Parameters:keycloak-password`, `Parameters:keycloak-microsoft-client-secret` | Generated and saved on first run; Keycloak `admin` password and broker client secret |
 | AppHost | `Keycloak:PersistData` | `false`; when `true`, Keycloak keeps its data in the `accessqr-keycloak-data` volume |
-| AppHost | `Parameters:backoffice-oidc-client-id`, `Parameters:webapp-oidc-client-id` | `accessqr-backoffice`, `accessqr-webapp` |
 | API | `ConnectionStrings:accessqr`, `ConnectionStrings:blobs` | AppHost injects the local resources; explicit SQL connection required when running the API directly |
 | API | `Smtp:Host`, `Smtp:Port`, `Smtp:Username`, `Smtp:Password` | AppHost injects the host and port; Mailpit requires no authentication |
 | API | `HikCentral:BaseUrl`, `HikCentral:AppKey`, `HikCentral:AppSecret`, `HikCentral:UserId` | AppHost injects local mock settings; otherwise blank |

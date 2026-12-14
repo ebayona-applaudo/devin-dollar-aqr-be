@@ -90,12 +90,12 @@ if (!string.IsNullOrWhiteSpace(frontendPath))
             "/opt/keycloak/providers/accessqr-theme.jar", isReadOnly: true)
         .WaitForCompletion(themeBuild);
 
+    // The client IDs are fixed by keycloak/realms/accessqr-realm.json.
     AddWebApp("backoffice", "accessqr-backoffice", backofficeUrl, 0);
     AddWebApp("webapp", "accessqr-webapp", webAppUrl, 1);
 
-    void AddWebApp(string name, string defaultClientId, string url, int corsOriginIndex)
+    void AddWebApp(string name, string clientId, string url, int corsOriginIndex)
     {
-        var clientId = AddParameterWithDefault($"{name}-oidc-client-id", defaultClientId);
         var webApp = builder.AddViteApp(name, Path.Combine(frontendPath, "apps", name))
             .WithPnpm(install: false)
             .WaitForCompletion(install)
@@ -107,9 +107,6 @@ if (!string.IsNullOrWhiteSpace(frontendPath))
             .WaitFor(api);
         api.WithEnvironment($"Cors__AllowedOrigins__{corsOriginIndex}", webApp.GetEndpoint("http"));
     }
-
-    IResourceBuilder<ParameterResource> AddParameterWithDefault(string name, string defaultValue) =>
-        builder.AddParameter(name, builder.Configuration[$"Parameters:{name}"] ?? defaultValue);
 }
 
 builder.Build().Run();
