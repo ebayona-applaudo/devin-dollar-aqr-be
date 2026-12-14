@@ -30,7 +30,8 @@ public sealed class LoginRecordTests(BackendFixtures fixtures)
     public async Task Backoffice_sign_in_records_once_with_expected_fields_and_ignores_client_platform_body()
     {
         var token = (await Keycloak.SignInEmployeeAsync("sysadmin@dollarcity.com")).Token;
-        await using var app = await StartBackendAsync(fixtures.NewDatabase(), useTestServer: false);
+        await using var app = await StartBackendAsync(fixtures.NewDatabase(), useTestServer: false,
+            settings: new Dictionary<string, string?> { ["ForwardedHeaders:KnownProxies:0"] = "127.0.0.1" });
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
 
         using var response = await SendSessionAsync(client, token,
