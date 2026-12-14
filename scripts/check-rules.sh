@@ -10,7 +10,7 @@ python3 "$script_dir/check-secrets.py" || failed=$?
 check_source() {
     local rule=$1 pattern=$2 description=$3 matches status file line content
     shift 3
-    if matches=$(git grep -nIE -e "$pattern" -- ':(glob)src/**/*.cs' "$@"); then
+    if matches=$(git grep --no-column -nIE -e "$pattern" -- ':(glob)src/**/*.cs' "$@"); then
         while IFS=: read -r file line content; do
             if [[ $content =~ ^[[:space:]]*(//|\*) ]]; then
                 continue

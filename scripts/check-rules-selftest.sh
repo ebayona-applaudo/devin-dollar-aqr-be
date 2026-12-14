@@ -26,7 +26,10 @@ expect_failure() {
 }
 
 stage_sample Comments.cs src/SelfTest/Comments.cs
-(cd -- "$sandbox" && "$script_dir/check-rules.sh")
+(
+    cd -- "$sandbox"
+    GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=grep.column GIT_CONFIG_VALUE_0=true "$script_dir/check-rules.sh"
+)
 printf 'src/SelfTest/Comments.cs: comment-only lines accepted.\n'
 
 expect_success() {
