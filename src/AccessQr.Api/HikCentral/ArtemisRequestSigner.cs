@@ -11,7 +11,7 @@ internal static class ArtemisRequestSigner
     public static string Sign(HttpRequestMessage request, Uri artemisUri, string appKey, string appSecret, DateTimeOffset now)
     {
         request.Headers.Add("X-Ca-Key", appKey);
-        request.Headers.Add("X-Ca-Nonce", Guid.NewGuid().ToString());
+        request.Headers.Add("X-Ca-Nonce", Guid.CreateVersion7(now).ToString());
         request.Headers.Add("X-Ca-Timestamp", now.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture));
         request.Headers.Add(SignedHeaders, "x-ca-key,x-ca-nonce,x-ca-timestamp");
 

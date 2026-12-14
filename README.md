@@ -18,6 +18,8 @@ The dashboard URL appears in the AppHost log. It links to the API and both Mailp
 
 Set `Frontend__Path` on the AppHost to the absolute path of an available frontend pnpm workspace with a `dev` script. Leave it unset for a backend-only run; no checkout layout is assumed. Keycloak and the individual web app resources belong to later tickets.
 
+Run `scripts/check-rules.sh` for the tracked-source and configuration policy checks, or `scripts/check-rules-selftest.sh` to verify that they reject the breaking samples. These commands require Bash, Git, and Python 3.8+ and do not use Docker. To also build and run the full test suite, start Docker and run `Frontend__Path=/absolute/path/to/frontend scripts/check-all.sh`.
+
 ## Local parameters and secrets
 
 Supply values via user secrets (`dotnet user-secrets set <key> <value> --project <project>`) or the environment (replace `:` with `__`). Never commit real credentials. Azure deployments are expected to source secrets from Key Vault.

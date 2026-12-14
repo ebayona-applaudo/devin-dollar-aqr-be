@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+sandbox=$(mktemp -d)
+trap 'rm -rf -- "$sandbox"' EXIT
+git -C "$sandbox" init --quiet
+
+expect_failure() {
+    local sample=$1 target=$2 rule=$3 output status=0
+    mkdir -p -- "$sandbox/$(dirname -- "$target")"
+    cp -- "$script_dir/rule-samples/$sample" "$sandbox/$target"
+    git -C "$sandbox" add --force -- "$target"
+    output=$(cd -- "$sandbox" && "$script_dir/check-rules.sh" 2>&1) || status=$?
+    if [[ $status != 1 || $output != "$target:"[0-9]*": $rule:"* ]]; then
+        printf 'Self-test expected %s to fail for %s (exit %s):\n%s\n' "$target" "$rule" "$status" "$output" >&2
+        exit 1
+    fi
+    printf '%s\n' "$output"
+    git -C "$sandbox" rm --force --quiet -- "$target"
+}
+
+expect_failure appsettings.sample.json appsettings.SelfTest.json secrets
+expect_failure env.sample .env secrets
+expect_failure realm.sample.json keycloak/selftest-realm.json secrets
+expect_failure Utc.cs src/SelfTest/Utc.cs utc
+expect_failure Guid.cs src/SelfTest/Guid.cs guid-v7
+expect_failure Csv.cs src/SelfTest/Csv.cs csv
+printf 'Rule self-tests passed.\n'
