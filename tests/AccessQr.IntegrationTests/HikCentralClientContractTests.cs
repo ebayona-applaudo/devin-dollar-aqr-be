@@ -1,0 +1,199 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using AccessQr.Api.HikCentral;
+using AccessQr.SharedKernel.HikCentral;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Xunit;
+
+namespace AccessQr.IntegrationTests;
+
+[Collection(BackendCollection.Name)]
+public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
+{
+    private const string Start = "2021-05-09T15:00:00+08:00";
+    private const string End = "2021-05-14T15:00:00+08:00";
+    private const string Remark = "SOL-2026-001 visitor 1";
+
+    [Fact]
+    public async Task Signed_port_round_trips_all_seven_operations()
+    {
+        await using var app = await StartClientHostAsync(fixtures.MockBaseUrl);
+        var client = app.Services.GetRequiredService<IHikCentralClient>();
+
+        var version = Success(await client.GetVersionAsync());
+        Assert.Equal("VMSPlatform", version.ProduceName);
+        Assert.Equal("V3.0.1", version.SoftVersion);
+
+        var levels = Success(await client.ListAccessLevelsAsync(new(1, 10, 2)));
+        Assert.Equal(1, levels.PageNo);
+        Assert.Equal(10, levels.PageSize);
+        Assert.True(levels.Total >= 2);
+        var pluma = Assert.Single(levels.List, level => level.PrivilegeGroupName == "Pluma");
+        Assert.Equal("1", pluma.PrivilegeGroupId);
+        Assert.Equal("1", pluma.TimeSchedule?.IndexCode);
+        var element = Assert.Single(pluma.ElementList!);
+        Assert.Equal("1", element.Id);
+        Assert.Equal(6, element.BaseInfo.ElementType);
+        var levelId = Assert.IsType<ReservationLevelId>(pluma.ToReservationLevelId());
+
+        var added = Success(await client.AddReservationAsync(Reservation(levelId)));
+        try
+        {
+            Assert.NotEmpty(added.AppointRecordId);
+            Assert.NotEmpty(added.VisitorId);
+            Assert.Matches("^[0-9]{4}$", added.AppointCode);
+            Assert.StartsWith("iVBORw0KGgo", added.QrCodeImage);
+
+            var request = new ReservationListRequest(1, 100, Start, End, added.AppointCode);
+            var page = Success(await client.ListReservationsAsync(request));
+            var listed = Assert.Single(page.List, item => item.AppointId == added.AppointRecordId);
+            Assert.Equal(0, listed.AppointStatus);
+            Assert.Equal(Start, listed.AppointStartTime);
+            Assert.Equal(End, listed.AppointEndTime);
+            Assert.Equal(added.VisitorId, listed.VisitorInfo.VisitorId);
+            Assert.Equal(Remark, listed.VisitorInfo.Remark);
+            Assert.Equal(3, listed.AccessInfo.QrCodeValidNum);
+            Assert.Equal(levelId.Id, Assert.Single(listed.AccessInfo.AccessLevelList).AccessLevel.Id);
+
+            Assert.Equal("0", Success(await client.GetVisitorStatusAsync(new(added.VisitorId, Start))).Status);
+            Assert.Equal(added.QrCodeImage, Success(await client.GetVisitorQrAsync(new(added.VisitorId))).QrCodeInfo.QrCodeImage);
+        }
+        finally
+        {
+            Assert.Equal("", Success(await client.DeleteReservationAsync(new(added.AppointRecordId))));
+        }
+
+        Assert.DoesNotContain(Success(await client.ListReservationsAsync(new(1, 100, Start, End, added.AppointCode))).List,
+            item => item.AppointId == added.AppointRecordId);
+    }
+
+    [Theory]
+    [InlineData("wrong-signature", HikCentralFailureKind.Configuration, "0x02401003")]
+    [InlineData("unknown-level", HikCentralFailureKind.Business, "0x00072202")]
+    [InlineData("inverted-window", HikCentralFailureKind.Business, "0x00072002")]
+    [InlineData("untrusted-certificate", HikCentralFailureKind.Connection, "HIKCENTRAL_CONNECTION_ERROR")]
+    public async Task Classifies_mock_rejections_and_tls_failure(string scenario, HikCentralFailureKind kind, string code)
+    {
+        var calls = new CallCount();
+        await using var app = await StartClientHostAsync(fixtures.MockBaseUrl, calls,
+            appSecret: scenario == "wrong-signature" ? "incorrect-test-secret" : BackendFixtures.MockAppSecret,
+            trustCertificate: scenario != "untrusted-certificate");
+        var client = app.Services.GetRequiredService<IHikCentralClient>();
+
+        if (scenario is "wrong-signature" or "untrusted-certificate")
+            Failure(await client.GetVersionAsync(retryConnectionFailures: scenario == "wrong-signature"), kind, code);
+        else
+            Failure(await client.AddReservationAsync(
+                Reservation(new(scenario == "unknown-level" ? 9999 : 1), scenario == "inverted-window" ? Start : End),
+                retryConnectionFailures: true), kind, code);
+        Assert.Equal(1, calls.Count);
+    }
+
+    [Fact]
+    public async Task Paused_mock_hits_the_configured_timeout()
+    {
+        await using var app = await StartClientHostAsync(fixtures.MockBaseUrl, timeout: "00:00:01");
+        var client = app.Services.GetRequiredService<IHikCentralClient>();
+        await fixtures.MockContainer.PauseAsync();
+        try
+        {
+            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+            Failure(await client.GetVersionAsync(cancellationToken: deadline.Token), HikCentralFailureKind.Connection, "HIKCENTRAL_TIMEOUT");
+        }
+        finally
+        {
+            await fixtures.MockContainer.UnpauseAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Readiness_checks_mock_once_and_degrades_with_http_200_when_stopped()
+    {
+        var calls = new CallCount();
+        await using var app = await StartClientHostAsync(fixtures.MockBaseUrl, calls);
+        using var http = app.GetTestClient();
+        await AssertHealthAsync(http, "Healthy");
+        Assert.Equal(1, calls.Count);
+
+        await fixtures.MockContainer.StopAsync();
+        try
+        {
+            var client = app.Services.GetRequiredService<IHikCentralClient>();
+            Failure(await client.GetVersionAsync(), HikCentralFailureKind.Connection, "HIKCENTRAL_CONNECTION_ERROR");
+            await AssertHealthAsync(http, "Degraded");
+            Assert.Equal(3, calls.Count);
+            using var live = await http.GetAsync("/alive");
+            Assert.Equal(HttpStatusCode.OK, live.StatusCode);
+            Assert.Equal(3, calls.Count);
+        }
+        finally
+        {
+            await fixtures.MockContainer.StartAsync();
+        }
+    }
+
+    private static async Task AssertHealthAsync(HttpClient http, string status)
+    {
+        using var response = await http.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var report = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(status, report.GetProperty("status").GetString());
+        Assert.Equal(status, report.GetProperty("checks").GetProperty("hikcentral").GetString());
+    }
+
+    private static ReservationAddRequest Reservation(ReservationLevelId level, string end = End) =>
+        new(Start, end, 2, [new(new("Pérez", "Ana", Remark: Remark))], new(3, [new(level)]));
+
+    private static T Success<T>(HikCentralResult<T> result) => Assert.IsType<HikCentralResult<T>.Success>(result).Data;
+
+    private static void Failure<T>(HikCentralResult<T> result, HikCentralFailureKind kind, string code)
+    {
+        var failure = Assert.IsType<HikCentralResult<T>.Failure>(result);
+        Assert.Equal(kind, failure.Kind);
+        Assert.Equal(code, failure.Code);
+    }
+
+    private static async Task<WebApplication> StartClientHostAsync(Uri url, CallCount? calls = null,
+        string appSecret = BackendFixtures.MockAppSecret, bool trustCertificate = true, string timeout = "00:00:04")
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
+        builder.WebHost.UseTestServer();
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["HikCentral:BaseUrl"] = url.AbsoluteUri,
+            ["HikCentral:AppKey"] = BackendFixtures.MockAppKey,
+            ["HikCentral:AppSecret"] = appSecret,
+            ["HikCentral:TrustDevelopmentCertificate"] = trustCertificate.ToString(),
+            ["HikCentral:CallTimeout"] = timeout,
+            ["HikCentral:RetryDelays:0"] = "00:00:00"
+        });
+        builder.AddServiceDefaults();
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.AddHikCentral();
+        if (calls is not null)
+            builder.Services.AddHttpClient(nameof(IHikCentralClient)).AddHttpMessageHandler(() => new CountingHandler(calls));
+        var app = builder.Build();
+        app.MapDefaultEndpoints();
+        await app.StartAsync();
+        return app;
+    }
+
+    private sealed class CallCount
+    {
+        public int Count;
+    }
+
+    private sealed class CountingHandler(CallCount calls) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref calls.Count);
+            return base.SendAsync(request, cancellationToken);
+        }
+    }
+}

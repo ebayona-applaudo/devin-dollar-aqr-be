@@ -55,7 +55,11 @@ public static class AspireServiceDefaults
                 [HealthStatus.Unhealthy] = StatusCodes.Status200OK
             },
             ResponseWriter = (context, report) => context.Response.WriteAsJsonAsync(
-                new { Status = report.Status == HealthStatus.Healthy ? "Healthy" : "Degraded" })
+                new
+                {
+                    Status = report.Status == HealthStatus.Healthy ? "Healthy" : "Degraded",
+                    Checks = report.Entries.ToDictionary(entry => entry.Key, entry => entry.Value.Status.ToString())
+                })
         });
         app.MapHealthChecks("/alive", new HealthCheckOptions
         {

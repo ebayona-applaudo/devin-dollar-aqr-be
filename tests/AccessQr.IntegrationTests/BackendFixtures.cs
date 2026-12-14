@@ -32,6 +32,7 @@ public sealed class BackendFixtures : IAsyncLifetime
     private IContainer? _mock;
 
     public Uri MockBaseUrl => new UriBuilder("https", _mock!.Hostname, _mock.GetMappedPublicPort(8443)).Uri;
+    internal IContainer MockContainer => _mock!;
 
     public Task InitializeAsync() => Task.WhenAll(_server.StartAsync(), StartMockAsync());
 
