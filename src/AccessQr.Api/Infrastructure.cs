@@ -84,6 +84,7 @@ public static class Infrastructure
             var purgeTime = builder.Configuration.GetValue<TimeOnly?>("Identity:LoginHistoryPurgeUtc");
             if (purgeTime is { } configuredTime)
                 options.PurgeTimeUtc = configuredTime;
+            options.MessagingConnectionString = connectionString;
             options.PurgeConnectionString = string.IsNullOrWhiteSpace(purgeConnectionString)
                 ? connectionString
                 : purgeConnectionString;

@@ -13,6 +13,7 @@ public sealed class LoginHistoryRetentionOptions
 {
     public TimeSpan Retention { get; set; } = TimeSpan.FromDays(90);
     public TimeOnly PurgeTimeUtc { get; set; } = new(3, 0);
+    public string MessagingConnectionString { get; set; } = string.Empty;
     public string PurgeConnectionString { get; set; } = string.Empty;
 }
 
@@ -93,7 +94,7 @@ public sealed class LoginRecordPurgeBootstrap(
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        var connectionString = options.Value.PurgeConnectionString;
+        var connectionString = options.Value.MessagingConnectionString;
         if (string.IsNullOrWhiteSpace(connectionString))
             return;
 
