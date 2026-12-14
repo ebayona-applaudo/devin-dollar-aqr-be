@@ -30,6 +30,9 @@ Supply values via user secrets (`dotnet user-secrets set <key> <value> --project
 | API | `Smtp:Host`, `Smtp:Port`, `Smtp:Username`, `Smtp:Password` | AppHost injects the host and port; Mailpit requires no authentication |
 | API | `HikCentral:BaseUrl`, `HikCentral:AppKey`, `HikCentral:AppSecret`, `HikCentral:UserId` | AppHost injects local mock settings; otherwise blank |
 | API | `HikCentral:TrustDevelopmentCertificate` | On in Development, off by default; only allowed in Development or Testing |
+| API | `HikCentral:CallTimeout`, `HikCentral:RetryDelays` | 60 seconds per attempt; opt-in delays of 5, 15 and 30 seconds |
+| API | `HikCentral:HealthCheckTimeout` | 5 seconds for the readiness check; keep shorter than the platform probe timeout |
+| API | `HikCentral:HealthCheckCacheDuration` | 30 seconds per API instance; caches both healthy and degraded results |
 | API | `MicrosoftGraph:TenantId`, `MicrosoftGraph:ClientId`, `MicrosoftGraph:ClientSecret` | Blank; required when `Directory:Provider` is `Graph` |
 | API | `Directory:Provider` | `Graph`; `Fake` in Development, the AppHost and the tests |
 | API | `Keycloak:ClientId`, `Keycloak:ClientSecret` | Blank |
@@ -37,6 +40,8 @@ Supply values via user secrets (`dotnet user-secrets set <key> <value> --project
 The API's `appsettings.json` defines the non-secret policy defaults. Refresh-token expiry must be capped by maximum session expiry when authentication is implemented.
 
 ## HikCentral mock
+
+The public `GET /health` includes the cached `hikcentral` result from a signed version request over HTTPS, with no retries. Concurrent probes share one refresh per API instance. An unavailable or misconfigured integration reports `Degraded` with HTTP 200; `GET /alive` does not call HikCentral. Restrict access to `/health` at deployment if needed. For a real instance, set the HTTPS base URL and supply the credentials through your secret store (Key Vault in Azure), leaving development certificate trust off.
 
 Aspire builds and starts the development-only HTTPS mock automatically. It uses the same image as the integration-test fixture. Both start with a fresh SQLite database unless you set `HikCentralMock__PersistData=true` for Aspire to use a named volume.
 

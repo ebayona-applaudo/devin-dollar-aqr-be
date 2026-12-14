@@ -3,6 +3,9 @@
     <UserSecretsId>AccessQr.Api</UserSecretsId>
   </PropertyGroup>
   <ItemGroup>
+    <InternalsVisibleTo Include="AccessQr.UnitTests" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../AccessQr.ServiceDefaults/AccessQr.ServiceDefaults.csproj" />
     <ProjectReference Include="../AccessQr.CorporateDirectory/AccessQr.CorporateDirectory.csproj" />
     <ProjectReference Include="../Modules/AccessQr.IdentityAccess/AccessQr.IdentityAccess.csproj" />
