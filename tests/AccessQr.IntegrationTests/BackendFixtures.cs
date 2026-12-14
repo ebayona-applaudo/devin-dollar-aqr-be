@@ -31,16 +31,18 @@ public sealed class BackendFixtures : IAsyncLifetime
         .Build();
     private IContainer? _mock;
 
+    public KeycloakFixture Keycloak { get; } = new();
     public Uri MockBaseUrl => new UriBuilder("https", _mock!.Hostname, _mock.GetMappedPublicPort(8443)).Uri;
     internal IContainer MockContainer => _mock!;
 
-    public Task InitializeAsync() => Task.WhenAll(_server.StartAsync(), StartMockAsync());
+    public Task InitializeAsync() => Task.WhenAll(_server.StartAsync(), StartMockAsync(), Keycloak.StartAsync());
 
     public async Task DisposeAsync()
     {
         try
         {
-            await Task.WhenAll(_server.DisposeAsync().AsTask(), _mock?.DisposeAsync().AsTask() ?? Task.CompletedTask);
+            await Task.WhenAll(_server.DisposeAsync().AsTask(), _mock?.DisposeAsync().AsTask() ?? Task.CompletedTask,
+                Keycloak.DisposeAsync().AsTask());
         }
         finally
         {
@@ -86,7 +88,7 @@ public sealed class BackendFixtures : IAsyncLifetime
         await _mock.StartAsync();
     }
 
-    private static string RepositoryRoot()
+    public static string RepositoryRoot()
     {
         DirectoryInfo? directory = new(AppContext.BaseDirectory);
         while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "AccessQr.sln")))

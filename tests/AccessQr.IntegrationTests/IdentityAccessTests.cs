@@ -1,0 +1,368 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using AccessQr.Api;
+using AccessQr.IdentityAccess.Domain;
+using AccessQr.IdentityAccess.Persistence;
+using AccessQr.SharedKernel.Audit;
+using AccessQr.SharedKernel.Errors;
+using DotNet.Testcontainers.Builders;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace AccessQr.IntegrationTests;
+
+[Collection(BackendCollection.Name)]
+public sealed class IdentityAccessTests(BackendFixtures fixtures)
+{
+    private static readonly string[] Employees =
+    [
+        "sysadmin@dollarcity.com", "bo.limited@dollarcity.com", "building.admin@dollarcity.com",
+        "dc.host@dollarcity.com", "approver.main@dollarcity.com", "approver.backup@dollarcity.com",
+        "dual.role@dollarcity.com", "no.role@dollarcity.com", "inactive.user@dollarcity.com",
+        "ad.disabled@dollarcity.com"
+    ];
+
+    private static readonly string[] DefaultRealmRoles = ["default-roles-accessqr", "offline_access", "uma_authorization"];
+
+    private KeycloakFixture Keycloak => fixtures.Keycloak;
+
+    [Fact]
+    public async Task Fresh_Keycloak_imports_both_realms_with_the_configured_clients_policies_and_no_business_roles()
+    {
+        using var admin = await Keycloak.CreateAdminClientAsync();
+        var realm = await admin.GetFromJsonAsync<JsonElement>("accessqr");
+        Assert.Equal(300, realm.GetProperty("accessTokenLifespan").GetInt32());
+        Assert.Equal(1800, realm.GetProperty("ssoSessionIdleTimeout").GetInt32());
+        Assert.Equal(28800, realm.GetProperty("ssoSessionMaxLifespan").GetInt32());
+        Assert.Equal(0, realm.GetProperty("clientSessionMaxLifespan").GetInt32());
+        Assert.Equal(7, realm.GetProperty("failureFactor").GetInt32());
+        Assert.Equal("es", realm.GetProperty("defaultLocale").GetString());
+        Assert.True(realm.GetProperty("eventsEnabled").GetBoolean());
+        Assert.Equal("mailpit", realm.GetProperty("smtpServer").GetProperty("host").GetString());
+        var policy = realm.GetProperty("passwordPolicy").GetString()!;
+        foreach (var rule in new[] { "length(10)", "upperCase(1)", "digits(1)", "passwordBlacklist(banned-words.txt)",
+                     "passwordHistory(6)", "notUsername", "forceExpiredPasswordChange(90)" })
+            Assert.Contains(rule, policy, StringComparison.Ordinal);
+
+        var clients = await admin.GetFromJsonAsync<JsonElement[]>("accessqr/clients");
+        foreach (var id in new[] { "accessqr-backoffice", "accessqr-webapp" })
+        {
+            var client = clients!.Single(c => c.GetProperty("clientId").GetString() == id);
+            Assert.True(client.GetProperty("publicClient").GetBoolean());
+            Assert.Equal("S256", client.GetProperty("attributes").GetProperty("pkce.code.challenge.method").GetString());
+        }
+        Assert.Contains(clients!, c => c.GetProperty("clientId").GetString() == "accessqr-api");
+
+        var provider = await admin.GetFromJsonAsync<JsonElement>("accessqr/identity-provider/instances/microsoft");
+        Assert.Equal("oidc", provider.GetProperty("providerId").GetString());
+        Assert.True(provider.GetProperty("trustEmail").GetBoolean());
+
+        var roles = await admin.GetFromJsonAsync<JsonElement[]>("accessqr/roles");
+        Assert.Equal(DefaultRealmRoles, roles!.Select(r => r.GetProperty("name").GetString()).Order());
+        Assert.Empty((await admin.GetFromJsonAsync<JsonElement[]>("accessqr/groups"))!);
+        Assert.Equal("microsoft", (await admin.GetFromJsonAsync<JsonElement>("microsoft")).GetProperty("realm").GetString());
+    }
+
+    [Fact]
+    public async Task Every_test_user_signs_in_once_with_the_expected_claims()
+    {
+        foreach (var email in Employees)
+        {
+            var claims = KeycloakFixture.Claims((await Keycloak.SignInEmployeeAsync(email)).Token);
+            AssertCommonClaims(claims, email);
+            Assert.Equal("microsoft", claims.GetProperty("identity_provider").GetString());
+            Assert.False(claims.TryGetProperty("mfa_verified", out _));
+        }
+
+        foreach (var (email, password, otp) in new[]
+                 {
+                     ("tenant.admin@example.com", Keycloak.TenantAdminPassword, Keycloak.TenantAdminOtpSecret),
+                     ("ext.host@example.com", Keycloak.ExtHostPassword, Keycloak.ExtHostOtpSecret)
+                 })
+        {
+            var claims = KeycloakFixture.Claims((await Keycloak.SignInAsync(email, password, otp)).Token);
+            AssertCommonClaims(claims, email);
+            Assert.True(claims.GetProperty("mfa_verified").GetBoolean());
+            Assert.False(claims.TryGetProperty("identity_provider", out _));
+        }
+    }
+
+    [Fact]
+    public async Task Brokered_sign_in_links_an_existing_local_account_by_email_instead_of_creating_another()
+    {
+        using var admin = await Keycloak.CreateAdminClientAsync();
+        const string email = "linked.employee@dollarcity.com";
+        await CreateUserAsync(admin, "accessqr", email, KeycloakFixture.NewPassword());
+        await CreateUserAsync(admin, "microsoft", email, Keycloak.MicrosoftUserPassword);
+
+        var claims = KeycloakFixture.Claims((await Keycloak.SignInEmployeeAsync(email)).Token);
+
+        var users = await admin.GetFromJsonAsync<JsonElement[]>($"accessqr/users?email={email}&exact=true");
+        var user = Assert.Single(users!);
+        Assert.Equal(user.GetProperty("id").GetString(), claims.GetProperty("sub").GetString());
+    }
+
+    [Fact]
+    public async Task Password_policy_refuses_short_and_banned_passwords_and_seven_failures_lock_the_account()
+    {
+        using var admin = await Keycloak.CreateAdminClientAsync();
+        var email = $"policy.{Guid.NewGuid():N}@example.com";
+        var password = KeycloakFixture.NewPassword();
+        var id = await CreateUserAsync(admin, "accessqr", email, password);
+
+        foreach (var refused in new[] { "Short1!a", "DOLLARCITY1!", "Xdollarcity9!", "Nospecial2026X", "Valid#Pass2026x" })
+        {
+            using var response = await admin.PutAsJsonAsync($"accessqr/users/{id}/reset-password",
+                new { type = "password", value = refused, temporary = false });
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+
+        using (var reused = await admin.PutAsJsonAsync($"accessqr/users/{id}/reset-password",
+                   new { type = "password", value = password, temporary = false }))
+            Assert.Equal(HttpStatusCode.BadRequest, reused.StatusCode);
+
+        for (var attempt = 0; attempt < 7; attempt++)
+            Assert.Null((await Keycloak.SignInAsync(email, "Wrong.Password1", otpSecret: null)).AccessToken);
+        Assert.Null((await Keycloak.SignInAsync(email, password, otpSecret: null)).AccessToken);
+
+        var status = await admin.GetFromJsonAsync<JsonElement>($"accessqr/attack-detection/brute-force/users/{id}");
+        Assert.True(status.GetProperty("disabled").GetBoolean());
+    }
+
+    [Fact]
+    public async Task An_existing_realm_is_left_untouched_when_Keycloak_starts_again()
+    {
+        await using var data = new VolumeBuilder().WithName($"accessqr-keycloak-test-{Guid.NewGuid():N}").Build();
+        await data.CreateAsync();
+
+        await using (var first = await Keycloak.StartWithDataAsync(data))
+        {
+            using var admin = await Keycloak.CreateAdminClientAsync(new Uri(first.GetBaseAddress()));
+            await SetDisplayNameAsync(admin, "Changed by the test");
+            await first.StopAsync();
+        }
+
+        await using var second = await Keycloak.StartWithDataAsync(data);
+        using var restarted = await Keycloak.CreateAdminClientAsync(new Uri(second.GetBaseAddress()));
+        var realm = await restarted.GetFromJsonAsync<JsonElement>("accessqr");
+        Assert.Equal("Changed by the test", realm.GetProperty("displayName").GetString());
+        var (logs, _) = await second.GetLogsAsync();
+        Assert.Contains("Realm 'accessqr' already exists. Import skipped", logs, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Seed_creates_the_twelve_catalog_users_with_their_roles_and_states()
+    {
+        await using var app = await StartBackendAsync(fixtures.NewDatabase());
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var users = await db.Users.Include(u => u.Roles).ToListAsync();
+        var roles = await db.BackofficeRoles.ToDictionaryAsync(r => r.Id, r => r);
+
+        Assert.Equal(12, users.Count);
+        Assert.All(users, user => Assert.Equal(7, user.Id.Version));
+        Assert.Equal(UserStatus.Inactive, users.Single(u => u.Email == "inactive.user@dollarcity.com").Status);
+        Assert.All(users.Where(u => u.Email != "inactive.user@dollarcity.com"), u => Assert.Equal(UserStatus.Active, u.Status));
+        Assert.Equal(["Administrador del Sistema"], RoleNames("sysadmin@dollarcity.com"));
+        Assert.True(roles.Values.Single(r => r.Name == "Administrador del Sistema").IsProtected);
+        Assert.Equal(["Consulta de catálogos e historial"], RoleNames("bo.limited@dollarcity.com"));
+        Assert.Single(RoleNames("dual.role@dollarcity.com"));
+        Assert.Empty(RoleNames("no.role@dollarcity.com"));
+        Assert.Equal(UserOrigin.External, users.Single(u => u.Email == "tenant.admin@example.com").Origin);
+        Assert.All(users.Where(u => u.Roles.Count > 0), u => Assert.Matches("^[0-9]{4}$", u.BusinessCode!));
+
+        Assert.Equal(15, await db.Set<AuditRecord>().CountAsync(a => a.Action == "seed" && a.Actor == AuditChange.SystemActor));
+
+        await app.Services.SeedAccessQrAsync();
+        Assert.Equal(12, await db.Users.CountAsync());
+        Assert.Equal(15, await db.Set<AuditRecord>().CountAsync(a => a.Action == "seed"));
+
+        string[] RoleNames(string email) =>
+            users.Single(u => u.Email == email).Roles.Select(link => roles[link.RoleId].Name).ToArray();
+    }
+
+    [Fact]
+    public async Task Session_links_a_seeded_user_by_email_and_records_the_sign_in()
+    {
+        var token = (await Keycloak.SignInEmployeeAsync("sysadmin@dollarcity.com")).Token;
+        await using var app = await StartBackendAsync(fixtures.NewDatabase());
+        using var client = app.GetTestClient();
+
+        var first = await StartSessionAsync(client, token);
+        var second = await StartSessionAsync(client, token);
+
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var user = await first.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Sara", user.GetProperty("givenName").GetString());
+        Assert.Equal(user.GetProperty("id").GetString(),
+            (await second.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetString());
+        await using var scope = app.Services.CreateAsyncScope();
+        var stored = await scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>().Users
+            .SingleAsync(u => u.Email == "sysadmin@dollarcity.com");
+        var subject = KeycloakFixture.Claims(token).GetProperty("sub").GetString();
+        Assert.Equal(subject, stored.KeycloakId);
+        Assert.NotNull(stored.LastLoginAt);
+        var link = await scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>().Set<AuditRecord>()
+            .SingleAsync(a => a.EntityId == stored.Id.ToString() && a.Action != "seed");
+        Assert.Equal(("link-keycloak", subject), (link.Action, link.Actor));
+    }
+
+    [Fact]
+    public async Task Session_provisions_an_unknown_employee_once_as_active_without_role_or_code()
+    {
+        const string email = "nuevo.empleado@dollarcity.com";
+        using (var admin = await Keycloak.CreateAdminClientAsync())
+            await CreateUserAsync(admin, "microsoft", email, Keycloak.MicrosoftUserPassword);
+        var token = (await Keycloak.SignInEmployeeAsync(email)).Token;
+        await using var app = await StartBackendAsync(fixtures.NewDatabase());
+        using var client = app.GetTestClient();
+
+        var responses = await Task.WhenAll(StartSessionAsync(client, token), StartSessionAsync(client, token));
+
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        await using var scope = app.Services.CreateAsyncScope();
+        var user = await scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>().Users
+            .Include(u => u.Roles).SingleAsync(u => u.Email == email);
+        Assert.Equal((UserOrigin.Dollarcity, UserStatus.Active), (user.Origin, user.Status));
+        Assert.Null(user.BusinessCode);
+        Assert.Empty(user.Roles);
+        var actions = await scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>().Set<AuditRecord>()
+            .Where(a => a.EntityId == user.Id.ToString()).Select(a => a.Action).OrderBy(a => a).ToListAsync();
+        Assert.Equal(["link-keycloak", "provision"], actions);
+    }
+
+    [Fact]
+    public async Task Session_rejects_missing_and_tampered_tokens()
+    {
+        var token = (await Keycloak.SignInEmployeeAsync("no.role@dollarcity.com")).Token;
+        await using var app = await StartBackendAsync(fixtures.NewDatabase());
+        using var client = app.GetTestClient();
+        var tampered = token[..^4] + (token[^4] == 'A' ? "BBBB" : "AAAA");
+
+        var missing = await StartSessionAsync(client, null);
+        var invalid = await StartSessionAsync(client, tampered);
+
+        await AssertErrorAsync(missing, HttpStatusCode.Unauthorized, "TOKEN_MISSING");
+        await AssertErrorAsync(invalid, HttpStatusCode.Unauthorized, "INVALID_TOKEN");
+        Assert.Equal("Bearer", missing.Headers.WwwAuthenticate.ToString());
+        Assert.Equal("Bearer error=\"invalid_token\"", invalid.Headers.WwwAuthenticate.ToString());
+    }
+
+    [Fact]
+    public async Task Session_answers_503_when_the_database_is_unavailable()
+    {
+        var token = (await Keycloak.SignInEmployeeAsync("dual.role@dollarcity.com")).Token;
+        var connectionString = fixtures.NewDatabase();
+        await using var app = await StartBackendAsync(connectionString);
+        using var client = app.GetTestClient();
+        var database = new SqlConnectionStringBuilder(connectionString).InitialCatalog;
+        var master = new SqlConnectionStringBuilder(connectionString) { InitialCatalog = "master" }.ConnectionString;
+        await SetDatabaseStateAsync(master, database, "OFFLINE WITH ROLLBACK IMMEDIATE");
+        try
+        {
+            SqlConnection.ClearAllPools();
+            var error = await AssertErrorAsync(await StartSessionAsync(client, token), HttpStatusCode.ServiceUnavailable,
+                "USER_RESOLUTION_UNAVAILABLE");
+            Assert.Equal("No fue posible resolver su usuario. Intente de nuevo.", error.Message);
+        }
+        finally
+        {
+            await SetDatabaseStateAsync(master, database, "ONLINE");
+            await WaitUntilReachableAsync(connectionString);
+        }
+    }
+
+    private static async Task WaitUntilReachableAsync(string connectionString)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            SqlConnection.ClearAllPools();
+            try
+            {
+                await using var connection = new SqlConnection(connectionString);
+                await connection.OpenAsync();
+                return;
+            }
+            catch (SqlException) when (attempt < 20)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(250));
+            }
+        }
+    }
+
+    private static async Task SetDatabaseStateAsync(string master, string database, string state)
+    {
+        await using var connection = new SqlConnection(master);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand($"ALTER DATABASE [{database}] SET {state}", connection);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private static async Task SetDisplayNameAsync(HttpClient admin, string displayName)
+    {
+        var realm = JsonNode.Parse(await admin.GetStringAsync("accessqr"))!;
+        realm["displayName"] = displayName;
+        using var update = await admin.PutAsync("accessqr",
+            new StringContent(realm.ToJsonString(), System.Text.Encoding.UTF8, "application/json"));
+        update.EnsureSuccessStatusCode();
+    }
+
+    private Task<WebApplication> StartBackendAsync(string connectionString) =>
+        BackendHost.StartAsync(connectionString, settings: new Dictionary<string, string?>
+        {
+            ["Auth:Authority"] = Keycloak.Authority
+        });
+
+    private static Task<HttpResponseMessage> StartSessionAsync(HttpClient client, string? token)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/session");
+        request.Headers.AcceptLanguage.ParseAdd("es");
+        if (token is not null)
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client.SendAsync(request);
+    }
+
+    private static async Task<ApiError> AssertErrorAsync(HttpResponseMessage response, HttpStatusCode status, string code)
+    {
+        Assert.Equal(status, response.StatusCode);
+        var error = await response.Content.ReadFromJsonAsync<ApiError>();
+        Assert.Equal(code, error!.Error);
+        return error;
+    }
+
+    private static void AssertCommonClaims(JsonElement claims, string email)
+    {
+        Assert.Equal(email, claims.GetProperty("email").GetString());
+        Assert.Equal(KeycloakFixture.BackofficeClient, claims.GetProperty("azp").GetString());
+        var audience = claims.GetProperty("aud");
+        Assert.Contains("accessqr-api", audience.ValueKind == JsonValueKind.Array
+            ? audience.EnumerateArray().Select(a => a.GetString())
+            : [audience.GetString()]);
+        Assert.False(claims.TryGetProperty("roles", out _));
+        if (claims.TryGetProperty("realm_access", out var realmAccess))
+            Assert.All(realmAccess.GetProperty("roles").EnumerateArray(), role => Assert.Contains(role.GetString(), DefaultRealmRoles));
+    }
+
+    private static async Task<string> CreateUserAsync(HttpClient admin, string realm, string email, string password)
+    {
+        using var response = await admin.PostAsJsonAsync($"{realm}/users", new
+        {
+            username = email,
+            email,
+            emailVerified = true,
+            enabled = true,
+            firstName = "Prueba",
+            lastName = "Integración",
+            credentials = new[] { new { type = "password", value = password, temporary = false } }
+        });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return response.Headers.Location!.Segments[^1];
+    }
+}

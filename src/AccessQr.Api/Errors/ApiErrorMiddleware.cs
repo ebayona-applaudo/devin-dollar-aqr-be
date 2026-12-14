@@ -17,31 +17,34 @@ public sealed class ApiErrorMiddleware(RequestDelegate next, ILogger<ApiErrorMid
             await next(context);
             if (context.Response.StatusCode >= 400 && !context.Response.HasStarted
                 && context.Response.ContentLength is null && context.Response.ContentType is null)
-                await WriteErrorAsync(context, context.Response.StatusCode);
+                await WriteErrorAsync(context, context.Response.StatusCode, null);
         }
         catch (Exception exception) when (!context.Response.HasStarted && !context.RequestAborted.IsCancellationRequested)
         {
-            var status = exception switch
+            var (status, code) = exception switch
             {
-                ValidationException or JsonException => StatusCodes.Status400BadRequest,
-                BadHttpRequestException badRequest => badRequest.StatusCode,
-                ResourceNotFoundException => StatusCodes.Status404NotFound,
-                StateConflictException => StatusCodes.Status409Conflict,
-                ForbiddenException => StatusCodes.Status403Forbidden,
-                _ => StatusCodes.Status500InternalServerError
+                ValidationException or JsonException => (StatusCodes.Status400BadRequest, null),
+                BadHttpRequestException badRequest => (badRequest.StatusCode, null),
+                UnauthenticatedException => (StatusCodes.Status401Unauthorized, null),
+                ResourceNotFoundException => (StatusCodes.Status404NotFound, null),
+                StateConflictException => (StatusCodes.Status409Conflict, null),
+                ForbiddenException => (StatusCodes.Status403Forbidden, null),
+                ServiceUnavailableException unavailable => (StatusCodes.Status503ServiceUnavailable, unavailable.Code),
+                _ => (StatusCodes.Status500InternalServerError, (string?)null)
             };
             if (status == StatusCodes.Status500InternalServerError)
                 logger.LogError("Unhandled {ExceptionType} for request {TraceId}.",
                     exception.GetType().FullName, context.TraceIdentifier);
 
             context.Response.Clear();
-            await WriteErrorAsync(context, status, exception as ValidationException);
+            await WriteErrorAsync(context, status, code, exception as ValidationException);
         }
     }
 
-    private static Task WriteErrorAsync(HttpContext context, int status, ValidationException? validation = null)
+    public static Task WriteErrorAsync(HttpContext context, int status, string? code,
+        ValidationException? validation = null)
     {
-        var code = status switch
+        code ??= status switch
         {
             400 => "VALIDATION_ERROR",
             401 => "UNAUTHENTICATED",

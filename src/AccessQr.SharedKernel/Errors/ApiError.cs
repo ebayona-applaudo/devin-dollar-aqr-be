@@ -8,3 +8,8 @@ public abstract class ApiException : Exception;
 public sealed class ResourceNotFoundException : ApiException;
 public sealed class StateConflictException : ApiException;
 public sealed class ForbiddenException : ApiException;
+public sealed class UnauthenticatedException : ApiException;
+public sealed class ServiceUnavailableException(string code) : ApiException
+{
+    public string Code { get; } = code;
+}

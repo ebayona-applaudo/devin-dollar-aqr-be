@@ -1,0 +1,213 @@
+{
+  "realm": "microsoft",
+  "displayName": "Microsoft",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "registrationEmailAsUsername": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "rememberMe": true,
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "es",
+    "en"
+  ],
+  "defaultLocale": "es",
+  "attributes": {
+    "frontendUrl": "${ACCESSQR_MICROSOFT_BROWSER_URL}"
+  },
+  "clients": [
+    {
+      "clientId": "accessqr-broker",
+      "name": "AccessQR Keycloak broker",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${ACCESSQR_MICROSOFT_CLIENT_SECRET}",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "/realms/accessqr/broker/microsoft/endpoint"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "/realms/accessqr/broker/microsoft/endpoint/logout_response"
+      },
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "basic",
+        "profile",
+        "email"
+      ],
+      "optionalClientScopes": []
+    }
+  ],
+  "users": [
+    {
+      "username": "sysadmin@dollarcity.com",
+      "email": "sysadmin@dollarcity.com",
+      "emailVerified": true,
+      "firstName": "Sara",
+      "lastName": "Martínez",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ACCESSQR_MICROSOFT_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "bo.limited@dollarcity.com",
+      "email": "bo.limited@dollarcity.com",
+      "emailVerified": true,
+      "firstName": "Bruno",
+      "lastName": "López",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ACCESSQR_MICROSOFT_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "building.admin@dollarcity.com",
+      "email": "building.admin@dollarcity.com",
+      "emailVerified": true,
+      "firstName": "Beatriz",
+      "lastName": "Hernández",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ACCESSQR_MICROSOFT_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "dc.host@dollarcity.com",
+      "email": "dc.host@dollarcity.com",
+      "emailVerified": true,
+      "firstName": "Diego",
+      "lastName": "Castro",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ACCESSQR_MICROSOFT_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "approver.main@dollarcity.com",
+      "email": "approver.main@dollarcity.com",
+      "emailVerified": true,
+      "firstName": "Andrea",
+      "lastName": "Méndez",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ACCESSQR_MICROSOFT_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "approver.backup@dollarcity.com",
+      "email": "approver.backup@dollarcity.com",
+      "emailVerified": true,
+      "firstName": "Alberto",
+      "lastName": "Rivas",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ACCESSQR_MICROSOFT_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "dual.role@dollarcity.com",
+      "email": "dual.role@dollarcity.com",
+      "emailVerified": true,
+      "firstName": "Daniela",
+      "lastName": "Romero",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ACCESSQR_MICROSOFT_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "no.role@dollarcity.com",
+      "email": "no.role@dollarcity.com",
+      "emailVerified": true,
+      "firstName": "Nicolás",
+      "lastName": "Ortiz",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ACCESSQR_MICROSOFT_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "inactive.user@dollarcity.com",
+      "email": "inactive.user@dollarcity.com",
+      "emailVerified": true,
+      "firstName": "Irene",
+      "lastName": "Flores",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ACCESSQR_MICROSOFT_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "ad.disabled@dollarcity.com",
+      "email": "ad.disabled@dollarcity.com",
+      "emailVerified": true,
+      "firstName": "Andrés",
+      "lastName": "Díaz",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ACCESSQR_MICROSOFT_USER_PASSWORD}",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

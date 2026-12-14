@@ -1,6 +1,8 @@
 using AccessQr.Api;
+using AccessQr.Api.Authentication;
 using AccessQr.Api.Errors;
 using AccessQr.CorporateDirectory;
+using AccessQr.IdentityAccess.Endpoints;
 using AccessQr.SharedKernel.Time;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -21,6 +23,8 @@ internal static class BackendHost
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.Configuration["ConnectionStrings:accessqr"] = connectionString;
         builder.Configuration["Directory:Provider"] = nameof(DirectoryProvider.Fake);
+        builder.Configuration["Auth:Authority"] = "http://127.0.0.1:9/realms/accessqr";
+        builder.Configuration["Auth:RequireHttpsMetadata"] = "false";
         builder.Configuration.AddInMemoryCollection(settings ?? new Dictionary<string, string?>());
         if (useTestServer)
             builder.WebHost.UseTestServer();
@@ -35,11 +39,13 @@ internal static class BackendHost
             options.Discovery.IncludeAssembly(typeof(BackendHost).Assembly);
         });
         builder.AddCorporateDirectory();
+        builder.AddAccessQrAuthentication();
 
         var app = builder.Build();
         try
         {
             await app.Services.MigrateAccessQrModulesAsync();
+            await app.Services.SeedAccessQrAsync();
             await using (var scope = app.Services.CreateAsyncScope())
             {
                 var db = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
@@ -52,7 +58,10 @@ internal static class BackendHost
 
             app.UseAccessQrErrors();
             app.UseCors();
+            app.UseAuthentication();
+            app.UseAuthorization();
             app.MapDefaultEndpoints();
+            app.MapSessionEndpoints();
             app.MapGet("/throw", () => ThrowUnexpectedException());
             app.MapGet("/test/user-time-offset", (UserTimeOffset offset) => offset.Hours);
             await app.StartAsync();

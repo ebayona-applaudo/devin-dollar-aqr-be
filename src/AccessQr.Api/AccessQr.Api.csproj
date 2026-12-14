@@ -16,6 +16,7 @@
     <ProjectReference Include="../Modules/AccessQr.Notifications/AccessQr.Notifications.csproj" />
     <ProjectReference Include="../Modules/AccessQr.Audit/AccessQr.Audit.csproj" />
     <PackageReference Include="Aspire.Microsoft.EntityFrameworkCore.SqlServer" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <PackageReference Include="WolverineFx" />
@@ -26,6 +27,8 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="../../seed/directory-users.json" Link="seed/directory-users.json"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+    <None Include="../../seed/accessqr-seed.json" Link="seed/accessqr-seed.json"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
   </ItemGroup>
 </Project>

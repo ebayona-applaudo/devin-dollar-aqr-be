@@ -1,0 +1,140 @@
+{
+  "backofficeRoles": [
+    {
+      "name": "Administrador del Sistema",
+      "description": "Acceso completo a la configuración del Backoffice.",
+      "status": "Active",
+      "protected": true
+    },
+    {
+      "name": "Consulta de catálogos e historial",
+      "description": "Solo Ver de Catálogos y los tres historiales.",
+      "status": "Active",
+      "protected": false
+    },
+    {
+      "name": "Supervisor de accesos",
+      "description": "Rol de Backoffice de los usuarios de prueba con más de un rol.",
+      "status": "Active",
+      "protected": false
+    }
+  ],
+  "users": [
+    {
+      "email": "sysadmin@dollarcity.com",
+      "givenName": "Sara",
+      "surname": "Martínez",
+      "department": "Tecnología",
+      "origin": "Dollarcity",
+      "status": "Active",
+      "backofficeRoles": [
+        "Administrador del Sistema"
+      ]
+    },
+    {
+      "email": "bo.limited@dollarcity.com",
+      "givenName": "Bruno",
+      "surname": "López",
+      "department": "Seguridad",
+      "origin": "Dollarcity",
+      "status": "Active",
+      "backofficeRoles": [
+        "Consulta de catálogos e historial"
+      ]
+    },
+    {
+      "email": "building.admin@dollarcity.com",
+      "givenName": "Beatriz",
+      "surname": "Hernández",
+      "department": "Operaciones de Edificios",
+      "origin": "Dollarcity",
+      "status": "Active",
+      "backofficeRoles": []
+    },
+    {
+      "email": "dc.host@dollarcity.com",
+      "givenName": "Diego",
+      "surname": "Castro",
+      "department": "Compras",
+      "origin": "Dollarcity",
+      "status": "Active",
+      "backofficeRoles": []
+    },
+    {
+      "email": "approver.main@dollarcity.com",
+      "givenName": "Andrea",
+      "surname": "Méndez",
+      "department": "Seguridad",
+      "origin": "Dollarcity",
+      "status": "Active",
+      "backofficeRoles": []
+    },
+    {
+      "email": "approver.backup@dollarcity.com",
+      "givenName": "Alberto",
+      "surname": "Rivas",
+      "department": "Seguridad",
+      "origin": "Dollarcity",
+      "status": "Active",
+      "backofficeRoles": []
+    },
+    {
+      "email": "dual.role@dollarcity.com",
+      "givenName": "Daniela",
+      "surname": "Romero",
+      "department": "Operaciones de Edificios",
+      "origin": "Dollarcity",
+      "status": "Active",
+      "backofficeRoles": [
+        "Supervisor de accesos"
+      ]
+    },
+    {
+      "email": "no.role@dollarcity.com",
+      "givenName": "Nicolás",
+      "surname": "Ortiz",
+      "department": "Finanzas",
+      "origin": "Dollarcity",
+      "status": "Active",
+      "backofficeRoles": []
+    },
+    {
+      "email": "inactive.user@dollarcity.com",
+      "givenName": "Irene",
+      "surname": "Flores",
+      "department": "Recursos Humanos",
+      "origin": "Dollarcity",
+      "status": "Inactive",
+      "backofficeRoles": [
+        "Supervisor de accesos"
+      ]
+    },
+    {
+      "email": "ad.disabled@dollarcity.com",
+      "givenName": "Andrés",
+      "surname": "Díaz",
+      "department": "Operaciones de Edificios",
+      "origin": "Dollarcity",
+      "status": "Active",
+      "backofficeRoles": []
+    },
+    {
+      "email": "tenant.admin@example.com",
+      "givenName": "Teresa",
+      "surname": "Aguilar",
+      "department": null,
+      "origin": "External",
+      "status": "Active",
+      "backofficeRoles": []
+    },
+    {
+      "email": "ext.host@example.com",
+      "givenName": "Esteban",
+      "surname": "Rivas",
+      "department": null,
+      "origin": "External",
+      "status": "Active",
+      "backofficeRoles": []
+    }
+  ]
+}
