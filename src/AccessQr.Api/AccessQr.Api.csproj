@@ -12,6 +12,7 @@
     <ProjectReference Include="../Modules/AccessQr.Notifications/AccessQr.Notifications.csproj" />
     <ProjectReference Include="../Modules/AccessQr.Audit/AccessQr.Audit.csproj" />
     <PackageReference Include="Aspire.Microsoft.EntityFrameworkCore.SqlServer" />
+    <PackageReference Include="Microsoft.Bcl.Cryptography" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
     <PackageReference Include="WolverineFx" />
     <PackageReference Include="WolverineFx.EntityFrameworkCore" />
