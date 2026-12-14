@@ -1,3 +1,5 @@
+using System.IO.Compression;
+using AccessQr.AppHost;
 using Microsoft.Extensions.Configuration;
 
 var builder = DistributedApplication.CreateBuilder(args);
@@ -15,6 +17,35 @@ var mailpit = builder.AddContainer("mailpit", "axllent/mailpit", "v1.27")
     .WithHttpHealthCheck("/readyz", endpointName: "web");
 
 var smtp = mailpit.GetEndpoint("smtp");
+var backendRoot = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "../.."));
+var keycloakRoot = Path.Combine(backendRoot, "keycloak");
+const string keycloakBrowserUrl = "http://localhost:8080";
+const string backofficeUrl = "http://localhost:5173";
+const string webAppUrl = "http://localhost:5174";
+var keycloak = builder.AddKeycloak("keycloak", new Uri(keycloakBrowserUrl).Port)
+    .WithRealmImport(Path.Combine(keycloakRoot, "realms"))
+    .WithEnabledFeatures("scripts")
+    .WithBindMount(Path.Combine(keycloakRoot, "banned-words.txt"),
+        "/opt/keycloak/data/password-blacklists/banned-words.txt", isReadOnly: true)
+    .WithBindMount(CreateMapperProvider(), "/opt/keycloak/providers/accessqr-mappers.jar", isReadOnly: true)
+    .WithEnvironment("ACCESSQR_SMTP_HOST", ReferenceExpression.Create($"{smtp.Property(EndpointProperty.Host)}"))
+    .WithEnvironment("ACCESSQR_SMTP_PORT", ReferenceExpression.Create($"{smtp.Property(EndpointProperty.Port)}"))
+    .WithEnvironment("ACCESSQR_BACKOFFICE_URL", backofficeUrl)
+    .WithEnvironment("ACCESSQR_WEBAPP_URL", webAppUrl)
+    .WithEnvironment("ACCESSQR_MICROSOFT_BROWSER_URL", keycloakBrowserUrl)
+    .WithEnvironment("ACCESSQR_MICROSOFT_BACKCHANNEL_URL", "http://localhost:8080")
+    .WithEnvironment("ACCESSQR_MICROSOFT_CLIENT_SECRET", AddSecret("keycloak-microsoft-client-secret",
+        new GenerateParameterDefault { MinLength = 32, Special = false }))
+    .WithEnvironment("ACCESSQR_MICROSOFT_USER_PASSWORD", AddSecret("microsoft-user-password", new TestUserPasswordDefault()))
+    .WithEnvironment("ACCESSQR_TENANT_ADMIN_PASSWORD", AddSecret("tenant-admin-password", new TestUserPasswordDefault()))
+    .WithEnvironment("ACCESSQR_EXT_HOST_PASSWORD", AddSecret("ext-host-password", new TestUserPasswordDefault()))
+    .WithEnvironment("ACCESSQR_TENANT_ADMIN_OTP_SECRET_DATA", OtpSecretData("tenant-admin-otp-secret"))
+    .WithEnvironment("ACCESSQR_EXT_HOST_OTP_SECRET_DATA", OtpSecretData("ext-host-otp-secret"))
+    .WaitFor(mailpit);
+if (builder.Configuration.GetValue<bool>("Keycloak:PersistData"))
+    keycloak.WithDataVolume("accessqr-keycloak-data");
+
+var keycloakUrl = keycloak.GetEndpoint("http");
 var api = builder.AddProject<Projects.AccessQr_Api>("api")
     .WithReference(database).WaitFor(database)
     .WithReference(blobs).WaitFor(blobs)
@@ -22,13 +53,14 @@ var api = builder.AddProject<Projects.AccessQr_Api>("api")
     .WithEnvironment("Smtp__Host", ReferenceExpression.Create($"{smtp.Property(EndpointProperty.Host)}"))
     .WithEnvironment("Smtp__Port", ReferenceExpression.Create($"{smtp.Property(EndpointProperty.Port)}"))
     .WaitFor(mailpit)
+    .WithEnvironment("Auth__Authority", ReferenceExpression.Create($"{keycloakUrl}/realms/accessqr"))
+    .WaitFor(keycloak)
     .WithHttpHealthCheck("/health");
 
 if (builder.ExecutionContext.IsRunMode)
 {
     const string mockAppKey = "local-hikcentral-key";
     const string mockAppSecret = "local-hikcentral-secret";
-    var backendRoot = Path.GetFullPath(Path.Combine(builder.AppHostDirectory, "../.."));
     var hikCentral = builder.AddDockerfile("hikcentral-mock", backendRoot, "HikCentralMock/Dockerfile")
         .WithHttpsEndpoint(targetPort: 8443, name: "https")
         .WithEnvironment("HikCentral__AppKey", mockAppKey)
@@ -50,21 +82,28 @@ if (builder.ExecutionContext.IsRunMode)
 var frontendPath = builder.Configuration["Frontend:Path"];
 if (!string.IsNullOrWhiteSpace(frontendPath))
 {
-    var oidcIssuerUrl = AddParameterWithDefault("oidc-issuer-url", "http://localhost:8080/realms/accessqr");
     var install = builder.AddExecutable("frontend-install", "pnpm", frontendPath, "install", "--frozen-lockfile");
+    var themeBuild = builder.AddExecutable("keycloak-theme-build", "pnpm", frontendPath, "--filter", "keycloak-theme", "build")
+        .WaitForCompletion(install);
+    keycloak.WithBindMount(
+            Path.Combine(frontendPath, "keycloak-theme", "dist_keycloak", "keycloak-theme-for-kc-all-other-versions.jar"),
+            "/opt/keycloak/providers/accessqr-theme.jar", isReadOnly: true)
+        .WaitForCompletion(themeBuild);
 
-    AddWebApp("backoffice", "accessqr-backoffice", 0);
-    AddWebApp("webapp", "accessqr-webapp", 1);
+    AddWebApp("backoffice", "accessqr-backoffice", backofficeUrl, 0);
+    AddWebApp("webapp", "accessqr-webapp", webAppUrl, 1);
 
-    void AddWebApp(string name, string defaultClientId, int corsOriginIndex)
+    void AddWebApp(string name, string defaultClientId, string url, int corsOriginIndex)
     {
         var clientId = AddParameterWithDefault($"{name}-oidc-client-id", defaultClientId);
         var webApp = builder.AddViteApp(name, Path.Combine(frontendPath, "apps", name))
             .WithPnpm(install: false)
             .WaitForCompletion(install)
             .WithEnvironment("VITE_API_BASE_URL", api.GetEndpoint("http"))
-            .WithEnvironment("VITE_OIDC_ISSUER_URL", oidcIssuerUrl)
+            .WithEndpoint("http", endpoint => endpoint.Port = new Uri(url).Port)
+            .WithEnvironment("VITE_OIDC_ISSUER_URL", ReferenceExpression.Create($"{keycloakUrl}/realms/accessqr"))
             .WithEnvironment("VITE_OIDC_CLIENT_ID", clientId)
+            .WaitFor(keycloak)
             .WaitFor(api);
         api.WithEnvironment($"Cors__AllowedOrigins__{corsOriginIndex}", webApp.GetEndpoint("http"));
     }
@@ -74,3 +113,21 @@ if (!string.IsNullOrWhiteSpace(frontendPath))
 }
 
 builder.Build().Run();
+
+IResourceBuilder<ParameterResource> AddSecret(string name, ParameterDefault value) =>
+    builder.AddParameter(name, value, secret: true, persist: true);
+
+ReferenceExpression OtpSecretData(string name)
+{
+    var secret = AddSecret(name, new GenerateParameterDefault { MinLength = 20, Special = false });
+    return ReferenceExpression.Create($$"""{\"value\":\"{{secret}}\"}""");
+}
+
+string CreateMapperProvider()
+{
+    var jar = Path.Combine(builder.AppHostDirectory, "obj", "keycloak", "accessqr-mappers.jar");
+    Directory.CreateDirectory(Path.GetDirectoryName(jar)!);
+    File.Delete(jar);
+    ZipFile.CreateFromDirectory(Path.Combine(keycloakRoot, "providers", "accessqr-mappers"), jar);
+    return jar;
+}

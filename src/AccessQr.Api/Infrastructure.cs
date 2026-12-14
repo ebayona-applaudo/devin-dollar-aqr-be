@@ -3,7 +3,9 @@ using System.Reflection;
 using AccessQr.Audit.Persistence;
 using AccessQr.Catalogs.Persistence;
 using AccessQr.Credentials.Persistence;
+using AccessQr.IdentityAccess.Commands;
 using AccessQr.IdentityAccess.Persistence;
+using AccessQr.IdentityAccess.Seed;
 using AccessQr.Notifications.Persistence;
 using AccessQr.People.Persistence;
 using AccessQr.SharedKernel.Audit;
@@ -52,6 +54,7 @@ public static class Infrastructure
             options.UseSqlServer(connectionString,
                 sql => sql.MigrationsHistoryTable(ModuleDbContext.MigrationHistoryTable, BusinessCodeDbContext.Schema)));
         builder.Services.AddSingleton<IBusinessCodeGenerator, BusinessCodeGenerator>();
+        builder.Services.AddScoped<StartSession>();
         builder.Services.AddModuleDbContext<AuditDbContext>(connectionString, AuditDbContext.Schema);
         builder.Services.AddModuleDbContext<IdentityAccessDbContext>(connectionString, IdentityAccessDbContext.Schema);
         builder.Services.AddModuleDbContext<CatalogsDbContext>(connectionString, CatalogsDbContext.Schema);
@@ -109,5 +112,17 @@ public static class Infrastructure
         await scope.ServiceProvider.GetRequiredService<BusinessCodeDbContext>().Database.MigrateAsync(cancellationToken);
         foreach (var type in ModuleContexts)
             await ((DbContext)scope.ServiceProvider.GetRequiredService(type)).Database.MigrateAsync(cancellationToken);
+    }
+
+    public static async Task SeedAccessQrAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        var path = services.GetRequiredService<IConfiguration>()["Seed:Path"];
+        if (string.IsNullOrWhiteSpace(path))
+            throw new InvalidOperationException("Seed:Path must be configured.");
+
+        var seed = IdentitySeed.Load(Path.GetFullPath(path, AppContext.BaseDirectory));
+        await using var scope = services.CreateAsyncScope();
+        await seed.ApplyAsync(scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>(),
+            scope.ServiceProvider.GetRequiredService<IBusinessCodeGenerator>(), cancellationToken);
     }
 }

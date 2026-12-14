@@ -1,0 +1,9 @@
+{
+  "mappers": [
+    {
+      "name": "AccessQR MFA verified",
+      "fileName": "mfa-verified-mapper.js",
+      "description": "Adds true when the user's authentication completed the one-time code form."
+    }
+  ]
+}

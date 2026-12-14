@@ -1,3 +1,4 @@
+using AccessQr.IdentityAccess.Domain;
 using AccessQr.SharedKernel.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,4 +8,38 @@ public sealed class IdentityAccessDbContext(DbContextOptions<IdentityAccessDbCon
     : ModuleDbContext(options, Schema)
 {
     public const string Schema = "identity_access";
+
+    public DbSet<User> Users => Set<User>();
+    public DbSet<BackofficeRole> BackofficeRoles => Set<BackofficeRole>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+
+        var user = modelBuilder.Entity<User>();
+        user.Property(u => u.Email).HasMaxLength(256);
+        user.HasIndex(u => u.Email).IsUnique();
+        user.Property(u => u.BusinessCode).HasMaxLength(32);
+        user.HasIndex(u => u.BusinessCode).IsUnique().HasFilter("[BusinessCode] IS NOT NULL");
+        user.Property(u => u.GivenName).HasMaxLength(128);
+        user.Property(u => u.Surname).HasMaxLength(128);
+        user.Property(u => u.Department).HasMaxLength(128);
+        user.Property(u => u.Origin).HasConversion<string>().HasMaxLength(16);
+        user.Property(u => u.Status).HasConversion<string>().HasMaxLength(16);
+        user.Property(u => u.KeycloakId).HasMaxLength(64);
+        user.HasIndex(u => u.KeycloakId).IsUnique().HasFilter("[KeycloakId] IS NOT NULL");
+        user.HasMany(u => u.Roles).WithOne().HasForeignKey(link => link.UserId).OnDelete(DeleteBehavior.Cascade);
+        user.Navigation(u => u.Roles).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        var link = modelBuilder.Entity<UserRole>();
+        link.ToTable("UserRoles");
+        link.HasKey(l => new { l.UserId, l.RoleId });
+        link.HasOne<BackofficeRole>().WithMany().HasForeignKey(l => l.RoleId).OnDelete(DeleteBehavior.Restrict);
+
+        var role = modelBuilder.Entity<BackofficeRole>();
+        role.Property(r => r.Name).HasMaxLength(128);
+        role.HasIndex(r => r.Name).IsUnique();
+        role.Property(r => r.Description).HasMaxLength(512);
+        role.Property(r => r.Status).HasConversion<string>().HasMaxLength(16);
+    }
 }

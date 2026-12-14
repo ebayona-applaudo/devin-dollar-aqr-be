@@ -1,0 +1,7 @@
+password
+contraseña
+usuario
+administrador
+dollarcity
+qwerty
+12345678

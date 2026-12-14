@@ -1,0 +1,334 @@
+{
+  "realm": "accessqr",
+  "displayName": "AccessQR",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "registrationEmailAsUsername": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "loginTheme": "accessqr",
+  "emailTheme": "keycloak",
+  "internationalizationEnabled": true,
+  "supportedLocales": [
+    "es",
+    "en"
+  ],
+  "defaultLocale": "es",
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 28800,
+  "actionTokenGeneratedByUserLifespan": 86400,
+  "actionTokenGeneratedByAdminLifespan": 604800,
+  "passwordPolicy": "length(10) and upperCase(1) and digits(1) and regexPattern((?=.*[¡!+?¿.$%&/()=@,])(?!.*(?iu:password|contraseña|usuario|administrador|dollarcity|qwerty|12345678)).*) and passwordBlacklist(banned-words.txt) and passwordHistory(6) and notUsername and forceExpiredPasswordChange(90)",
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "otpPolicyLookAheadWindow": 1,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 7,
+  "waitIncrementSeconds": 1800,
+  "maxFailureWaitSeconds": 1800,
+  "maxDeltaTimeSeconds": 43200,
+  "quickLoginCheckMilliSeconds": 0,
+  "minimumQuickLoginWaitSeconds": 60,
+  "eventsEnabled": true,
+  "eventsExpiration": 7776000,
+  "enabledEventTypes": [
+    "LOGIN",
+    "LOGIN_ERROR",
+    "LOGOUT",
+    "LOGOUT_ERROR",
+    "CODE_TO_TOKEN",
+    "CODE_TO_TOKEN_ERROR",
+    "UPDATE_PASSWORD",
+    "UPDATE_PASSWORD_ERROR",
+    "UPDATE_TOTP",
+    "UPDATE_TOTP_ERROR",
+    "RESET_PASSWORD",
+    "RESET_PASSWORD_ERROR",
+    "SEND_RESET_PASSWORD",
+    "SEND_RESET_PASSWORD_ERROR",
+    "IDENTITY_PROVIDER_LOGIN",
+    "IDENTITY_PROVIDER_LOGIN_ERROR",
+    "IDENTITY_PROVIDER_FIRST_LOGIN",
+    "IDENTITY_PROVIDER_FIRST_LOGIN_ERROR",
+    "IDENTITY_PROVIDER_POST_LOGIN",
+    "IDENTITY_PROVIDER_POST_LOGIN_ERROR",
+    "IDENTITY_PROVIDER_LINK_ACCOUNT",
+    "IDENTITY_PROVIDER_LINK_ACCOUNT_ERROR"
+  ],
+  "smtpServer": {
+    "host": "${ACCESSQR_SMTP_HOST}",
+    "port": "${ACCESSQR_SMTP_PORT}",
+    "from": "no-reply@accessqr.local",
+    "fromDisplayName": "AccessQR",
+    "auth": "false",
+    "ssl": "false",
+    "starttls": "false"
+  },
+  "clients": [
+    {
+      "clientId": "accessqr-backoffice",
+      "name": "AccessQR Backoffice",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "rootUrl": "${ACCESSQR_BACKOFFICE_URL}",
+      "baseUrl": "/",
+      "redirectUris": [
+        "${ACCESSQR_BACKOFFICE_URL}/*"
+      ],
+      "webOrigins": [
+        "${ACCESSQR_BACKOFFICE_URL}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${ACCESSQR_BACKOFFICE_URL}/*"
+      },
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "basic",
+        "profile",
+        "email"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "accessqr-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "accessqr-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "identity provider",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "config": {
+            "user.session.note": "identity_provider",
+            "claim.name": "identity_provider",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "mfa verified",
+          "protocol": "openid-connect",
+          "protocolMapper": "script-mfa-verified-mapper.js",
+          "config": {
+            "claim.name": "mfa_verified",
+            "jsonType.label": "boolean",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "accessqr-webapp",
+      "name": "AccessQR WebApp",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "rootUrl": "${ACCESSQR_WEBAPP_URL}",
+      "baseUrl": "/",
+      "redirectUris": [
+        "${ACCESSQR_WEBAPP_URL}/*"
+      ],
+      "webOrigins": [
+        "${ACCESSQR_WEBAPP_URL}"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${ACCESSQR_WEBAPP_URL}/*"
+      },
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "basic",
+        "profile",
+        "email"
+      ],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "accessqr-api audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.client.audience": "accessqr-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "identity provider",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "config": {
+            "user.session.note": "identity_provider",
+            "claim.name": "identity_provider",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "mfa verified",
+          "protocol": "openid-connect",
+          "protocolMapper": "script-mfa-verified-mapper.js",
+          "config": {
+            "claim.name": "mfa_verified",
+            "jsonType.label": "boolean",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "accessqr-api",
+      "name": "AccessQR API",
+      "enabled": true,
+      "publicClient": false,
+      "bearerOnly": true,
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false
+    }
+  ],
+  "identityProviders": [
+    {
+      "alias": "microsoft",
+      "displayName": "Microsoft",
+      "providerId": "oidc",
+      "enabled": true,
+      "trustEmail": true,
+      "storeToken": false,
+      "linkOnly": false,
+      "hideOnLogin": false,
+      "firstBrokerLoginFlowAlias": "accessqr first broker login",
+      "config": {
+        "syncMode": "FORCE",
+        "clientId": "accessqr-broker",
+        "clientSecret": "${ACCESSQR_MICROSOFT_CLIENT_SECRET}",
+        "clientAuthMethod": "client_secret_post",
+        "authorizationUrl": "${ACCESSQR_MICROSOFT_BROWSER_URL}/realms/microsoft/protocol/openid-connect/auth",
+        "logoutUrl": "${ACCESSQR_MICROSOFT_BROWSER_URL}/realms/microsoft/protocol/openid-connect/logout",
+        "tokenUrl": "${ACCESSQR_MICROSOFT_BACKCHANNEL_URL}/realms/microsoft/protocol/openid-connect/token",
+        "userInfoUrl": "${ACCESSQR_MICROSOFT_BACKCHANNEL_URL}/realms/microsoft/protocol/openid-connect/userinfo",
+        "jwksUrl": "${ACCESSQR_MICROSOFT_BACKCHANNEL_URL}/realms/microsoft/protocol/openid-connect/certs",
+        "issuer": "${ACCESSQR_MICROSOFT_BROWSER_URL}/realms/microsoft",
+        "useJwksUrl": "true",
+        "validateSignature": "true",
+        "pkceEnabled": "true",
+        "pkceMethod": "S256",
+        "defaultScope": "openid email profile",
+        "backchannelSupported": "false",
+        "disableUserInfo": "false"
+      }
+    }
+  ],
+  "authenticationFlows": [
+    {
+      "alias": "accessqr first broker login",
+      "description": "Creates the user when the email is new, otherwise links the existing account with the same email.",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "idp-create-user-if-unique",
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "authenticatorFlow": false,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "idp-auto-link",
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "authenticatorFlow": false,
+          "userSetupAllowed": false
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "tenant.admin@example.com",
+      "email": "tenant.admin@example.com",
+      "emailVerified": true,
+      "firstName": "Teresa",
+      "lastName": "Aguilar",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ACCESSQR_TENANT_ADMIN_PASSWORD}",
+          "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "Preset test authenticator",
+          "secretData": "${ACCESSQR_TENANT_ADMIN_OTP_SECRET_DATA}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ]
+    },
+    {
+      "username": "ext.host@example.com",
+      "email": "ext.host@example.com",
+      "emailVerified": true,
+      "firstName": "Esteban",
+      "lastName": "Rivas",
+      "enabled": true,
+      "requiredActions": [],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "${ACCESSQR_EXT_HOST_PASSWORD}",
+          "temporary": false
+        },
+        {
+          "type": "otp",
+          "userLabel": "Preset test authenticator",
+          "secretData": "${ACCESSQR_EXT_HOST_OTP_SECRET_DATA}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        }
+      ]
+    }
+  ]
+}

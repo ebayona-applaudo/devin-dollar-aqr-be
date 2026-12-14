@@ -6,7 +6,10 @@
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="VALIDATION_ERROR" xml:space="preserve"><value>Revisa los datos ingresados.</value></data>
   <data name="INVALID_FIELD" xml:space="preserve"><value>Este campo no es válido.</value></data>
-  <data name="UNAUTHENTICATED" xml:space="preserve"><value>Inicia sesión para continuar.</value></data>
+  <data name="UNAUTHENTICATED" xml:space="preserve"><value>Debe iniciar sesión para continuar.</value></data>
+  <data name="TOKEN_MISSING" xml:space="preserve"><value>Debe iniciar sesión para continuar.</value></data>
+  <data name="INVALID_TOKEN" xml:space="preserve"><value>Hubo un problema con tu sesión. Por favor, inicia sesión nuevamente.</value></data>
+  <data name="USER_RESOLUTION_UNAVAILABLE" xml:space="preserve"><value>No fue posible resolver su usuario. Intente de nuevo.</value></data>
   <data name="FORBIDDEN" xml:space="preserve"><value>No tienes permiso para realizar esta acción.</value></data>
   <data name="NOT_FOUND" xml:space="preserve"><value>No se encontró el recurso.</value></data>
   <data name="CONFLICT" xml:space="preserve"><value>La solicitud entra en conflicto con el estado actual.</value></data>

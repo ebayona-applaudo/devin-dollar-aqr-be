@@ -1,12 +1,15 @@
 using AccessQr.Api;
+using AccessQr.Api.Authentication;
 using AccessQr.Api.Configuration;
 using AccessQr.Api.Errors;
 using AccessQr.Api.HikCentral;
 using AccessQr.CorporateDirectory;
+using AccessQr.IdentityAccess.Endpoints;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.AddServiceDefaults();
 builder.AddAccessQrInfrastructure();
+builder.AddAccessQrAuthentication();
 builder.AddCorporateDirectory();
 builder.Services.AddOptions<IdentityOptions>().BindConfiguration(IdentityOptions.Section);
 builder.AddHikCentral();
@@ -17,11 +20,17 @@ builder.Services.AddAccessQrErrors();
 
 var app = builder.Build();
 if (app.Environment.IsDevelopment())
+{
     await app.Services.MigrateAccessQrModulesAsync();
+    await app.Services.SeedAccessQrAsync();
+}
 
 app.UseAccessQrErrors();
 app.UseCors();
+app.UseAuthentication();
+app.UseAuthorization();
 app.MapDefaultEndpoints();
+app.MapSessionEndpoints();
 await app.RunAsync();
 
 public partial class Program;
