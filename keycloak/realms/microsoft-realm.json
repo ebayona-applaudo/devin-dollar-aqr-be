@@ -36,7 +36,7 @@
       ],
       "attributes": {
         "pkce.code.challenge.method": "S256",
-        "post.logout.redirect.uris": "+"
+        "post.logout.redirect.uris": "/realms/accessqr/broker/microsoft/endpoint/logout_response"
       },
       "defaultClientScopes": [
         "web-origins",
