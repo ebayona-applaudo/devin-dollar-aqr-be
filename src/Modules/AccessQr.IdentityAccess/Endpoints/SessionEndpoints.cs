@@ -10,12 +10,13 @@ public static class SessionEndpoints
 {
     public static IEndpointRouteBuilder MapSessionEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapPost("/api/v1/auth/session", async (ClaimsPrincipal principal, StartSession command,
+        endpoints.MapPost("/api/v1/auth/session", async (HttpContext context, StartSession command,
                 CancellationToken cancellationToken) =>
             {
-                var identity = new SessionIdentity(principal.FindFirstValue("sub"), principal.FindFirstValue("email"),
-                    principal.FindFirstValue("given_name"), principal.FindFirstValue("family_name"));
-                return TypedResults.Ok(await command.HandleAsync(identity, cancellationToken));
+                var identity = new SessionIdentity(context.User.FindFirstValue("sub"), context.User.FindFirstValue("email"),
+                    context.User.FindFirstValue("given_name"), context.User.FindFirstValue("family_name"));
+                var request = new SessionRequest(context.Connection.RemoteIpAddress?.ToString(), context.TraceIdentifier);
+                return TypedResults.Ok(await command.HandleAsync(identity, request, cancellationToken));
             })
             .RequireAuthorization();
         return endpoints;

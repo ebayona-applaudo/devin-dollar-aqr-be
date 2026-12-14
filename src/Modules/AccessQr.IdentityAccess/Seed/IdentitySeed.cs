@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using AccessQr.IdentityAccess.Domain;
 using AccessQr.IdentityAccess.Persistence;
+using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -26,7 +27,9 @@ public sealed record IdentitySeed(IReadOnlyList<SeedRole> BackofficeRoles, IRead
         return seed;
     }
 
-    public async Task ApplyAsync(IdentityAccessDbContext db, IBusinessCodeGenerator businessCodes,
+    private const string AuditCorrelationId = "identity-seed";
+
+    public async Task ApplyAsync(IdentityAccessDbContext db, IBusinessCodeGenerator businessCodes, IAuditWriter audit,
         CancellationToken cancellationToken = default)
     {
         var roles = await db.BackofficeRoles.ToDictionaryAsync(role => role.Name, cancellationToken);
@@ -35,6 +38,7 @@ public sealed record IdentitySeed(IReadOnlyList<SeedRole> BackofficeRoles, IRead
             var role = new BackofficeRole(seedRole.Name, seedRole.Description, seedRole.Status, seedRole.Protected);
             db.BackofficeRoles.Add(role);
             roles.Add(role.Name, role);
+            Audit(nameof(BackofficeRole), role.Id, seedRole);
         }
 
         var existing = await db.Users.Select(user => user.Email).ToListAsync(cancellationToken);
@@ -49,9 +53,14 @@ public sealed record IdentitySeed(IReadOnlyList<SeedRole> BackofficeRoles, IRead
             foreach (var roleName in seedUser.BackofficeRoles)
                 user.AssignRole(roles[roleName]);
             db.Users.Add(user);
+            Audit(nameof(User), user.Id, new { user.Email, user.Origin, user.Status, user.BusinessCode, seedUser.BackofficeRoles });
         }
 
         await db.SaveChangesAsync(cancellationToken);
+
+        void Audit(string entityType, Guid id, object after) =>
+            audit.Append(db, new AuditChange(AuditChange.SystemActor, "seed", entityType, id.ToString(), null,
+                JsonSerializer.Serialize(after, Json), null, AuditCorrelationId));
     }
 
     private void Validate(string path)

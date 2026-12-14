@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using AccessQr.Api;
 using AccessQr.IdentityAccess.Domain;
 using AccessQr.IdentityAccess.Persistence;
+using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.Errors;
 using DotNet.Testcontainers.Builders;
 using Microsoft.AspNetCore.Builder;
@@ -177,8 +178,11 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
         Assert.Equal(UserOrigin.External, users.Single(u => u.Email == "tenant.admin@example.com").Origin);
         Assert.All(users.Where(u => u.Roles.Count > 0), u => Assert.Matches("^[0-9]{4}$", u.BusinessCode!));
 
+        Assert.Equal(15, await db.Set<AuditRecord>().CountAsync(a => a.Action == "seed" && a.Actor == AuditChange.SystemActor));
+
         await app.Services.SeedAccessQrAsync();
         Assert.Equal(12, await db.Users.CountAsync());
+        Assert.Equal(15, await db.Set<AuditRecord>().CountAsync(a => a.Action == "seed"));
 
         string[] RoleNames(string email) =>
             users.Single(u => u.Email == email).Roles.Select(link => roles[link.RoleId].Name).ToArray();
@@ -202,8 +206,12 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
         await using var scope = app.Services.CreateAsyncScope();
         var stored = await scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>().Users
             .SingleAsync(u => u.Email == "sysadmin@dollarcity.com");
-        Assert.Equal(KeycloakFixture.Claims(token).GetProperty("sub").GetString(), stored.KeycloakId);
+        var subject = KeycloakFixture.Claims(token).GetProperty("sub").GetString();
+        Assert.Equal(subject, stored.KeycloakId);
         Assert.NotNull(stored.LastLoginAt);
+        var link = await scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>().Set<AuditRecord>()
+            .SingleAsync(a => a.EntityId == stored.Id.ToString() && a.Action != "seed");
+        Assert.Equal(("link-keycloak", subject), (link.Action, link.Actor));
     }
 
     [Fact]
@@ -225,6 +233,9 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
         Assert.Equal((UserOrigin.Dollarcity, UserStatus.Active), (user.Origin, user.Status));
         Assert.Null(user.BusinessCode);
         Assert.Empty(user.Roles);
+        var actions = await scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>().Set<AuditRecord>()
+            .Where(a => a.EntityId == user.Id.ToString()).Select(a => a.Action).OrderBy(a => a).ToListAsync();
+        Assert.Equal(["link-keycloak", "provision"], actions);
     }
 
     [Fact]
@@ -235,8 +246,13 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
         using var client = app.GetTestClient();
         var tampered = token[..^4] + (token[^4] == 'A' ? "BBBB" : "AAAA");
 
-        await AssertErrorAsync(await StartSessionAsync(client, null), HttpStatusCode.Unauthorized, "TOKEN_MISSING");
-        await AssertErrorAsync(await StartSessionAsync(client, tampered), HttpStatusCode.Unauthorized, "INVALID_TOKEN");
+        var missing = await StartSessionAsync(client, null);
+        var invalid = await StartSessionAsync(client, tampered);
+
+        await AssertErrorAsync(missing, HttpStatusCode.Unauthorized, "TOKEN_MISSING");
+        await AssertErrorAsync(invalid, HttpStatusCode.Unauthorized, "INVALID_TOKEN");
+        Assert.Equal("Bearer", missing.Headers.WwwAuthenticate.ToString());
+        Assert.Equal("Bearer error=\"invalid_token\"", invalid.Headers.WwwAuthenticate.ToString());
     }
 
     [Fact]

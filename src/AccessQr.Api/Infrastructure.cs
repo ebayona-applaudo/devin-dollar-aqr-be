@@ -123,6 +123,7 @@ public static class Infrastructure
         var seed = IdentitySeed.Load(Path.GetFullPath(path, AppContext.BaseDirectory));
         await using var scope = services.CreateAsyncScope();
         await seed.ApplyAsync(scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>(),
-            scope.ServiceProvider.GetRequiredService<IBusinessCodeGenerator>(), cancellationToken);
+            scope.ServiceProvider.GetRequiredService<IBusinessCodeGenerator>(),
+            scope.ServiceProvider.GetRequiredService<IAuditWriter>(), cancellationToken);
     }
 }
