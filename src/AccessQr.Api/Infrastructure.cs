@@ -76,19 +76,23 @@ public static class Infrastructure
         builder.Services.AddScoped<ILoginHistoryUserLookup, LoginHistoryUserLookup>();
         builder.Services.AddScoped<ILoginRecordWriter, LoginRecordWriter>();
         var purgeConnectionString = builder.Configuration.GetConnectionString("accessqr_audit_purge");
-        builder.Services.AddOptions<LoginHistoryRetentionOptions>().Configure(options =>
-        {
-            var retention = builder.Configuration.GetValue<TimeSpan?>("Identity:LoginHistoryRetention");
-            if (retention is { } configured && configured > TimeSpan.Zero)
-                options.Retention = configured;
-            var purgeTime = builder.Configuration.GetValue<TimeOnly?>("Identity:LoginHistoryPurgeUtc");
-            if (purgeTime is { } configuredTime)
-                options.PurgeTimeUtc = configuredTime;
-            options.MessagingConnectionString = connectionString;
-            options.PurgeConnectionString = string.IsNullOrWhiteSpace(purgeConnectionString)
-                ? connectionString
-                : purgeConnectionString;
-        });
+        builder.Services.AddOptions<LoginHistoryRetentionOptions>()
+            .Configure(options =>
+            {
+                var retention = builder.Configuration.GetValue<TimeSpan?>("Identity:LoginHistoryRetention");
+                if (retention is { } configured && configured > TimeSpan.Zero)
+                    options.Retention = configured;
+                var purgeTime = builder.Configuration.GetValue<TimeOnly?>("Identity:LoginHistoryPurgeUtc");
+                if (purgeTime is { } configuredTime)
+                    options.PurgeTimeUtc = configuredTime;
+                options.MessagingConnectionString = connectionString;
+                options.PurgeConnectionString = string.IsNullOrWhiteSpace(purgeConnectionString)
+                    ? (builder.Environment.IsDevelopment() ? connectionString : string.Empty)
+                    : purgeConnectionString;
+            })
+            .Validate(options => !string.IsNullOrWhiteSpace(options.PurgeConnectionString),
+                "ConnectionStrings:accessqr_audit_purge must be configured outside Development.")
+            .ValidateOnStart();
         builder.Services.AddSingleton<ILoginRecordPurgeStore, SqlLoginRecordPurgeStore>();
         builder.Services.AddDbContextFactory<BusinessCodeDbContext>(options =>
             options.UseSqlServer(connectionString,
