@@ -62,6 +62,7 @@ internal static class BackendHost
             app.UseAuthorization();
             app.MapDefaultEndpoints();
             app.MapSessionEndpoints();
+            app.MapPermissionEndpoints();
             app.MapGet("/throw", () => ThrowUnexpectedException());
             app.MapGet("/test/user-time-offset", (UserTimeOffset offset) => offset.Hours);
             await app.StartAsync();
