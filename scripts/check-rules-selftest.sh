@@ -21,6 +21,7 @@ expect_failure() {
 }
 
 expect_failure appsettings.sample.json appsettings.SelfTest.json secrets
+expect_failure appsettings-pwd.sample.json appsettings.PwdSelfTest.json secrets
 expect_failure env.sample .env secrets
 expect_failure realm.sample.json keycloak/selftest-realm.json secrets
 expect_failure Utc.cs src/SelfTest/Utc.cs utc

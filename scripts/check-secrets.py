@@ -7,7 +7,7 @@ from pathlib import Path
 SECRET_KEY = re.compile(r"secret|password|app[_-]?key|totp|api[_-]?key", re.IGNORECASE)
 PLACEHOLDER = re.compile(r"\$\{[^{}\r\n]+\}")
 CONNECTION_PASSWORD = re.compile(
-    r"""(?:^|;)\s*password\s*=\s*("(?:[^"]|"")*"|'(?:[^']|'')*'|[^;]*)""",
+    r"""(?:^|;)\s*(?:password|pwd)\s*=\s*("(?:[^"]|"")*"|'(?:[^']|'')*'|[^;]*)""",
     re.IGNORECASE,
 )
 JSON_COMMENT = r"//[^\n]*|/\*[\s\S]*?\*/"
