@@ -105,6 +105,8 @@ if (!string.IsNullOrWhiteSpace(frontendPath))
             .WithEnvironment("VITE_OIDC_CLIENT_ID", clientId)
             .WaitFor(keycloak)
             .WaitFor(api);
+        if (name == "backoffice")
+            webApp.WithEnvironment("VITE_IDLE_TIMEOUT_SECONDS", builder.Configuration["Backoffice:IdleTimeoutSeconds"] ?? "1800");
         api.WithEnvironment($"Cors__AllowedOrigins__{corsOriginIndex}", webApp.GetEndpoint("http"));
     }
 }
