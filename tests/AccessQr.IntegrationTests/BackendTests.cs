@@ -43,8 +43,9 @@ public sealed class BackendTests(BackendFixtures sql)
         await using var app = await BackendHost.StartAsync(sql.NewDatabase());
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+        const string entityId = "example";
         scope.ServiceProvider.GetRequiredService<IAuditWriter>().Append(db,
-            new AuditChange(AuditChange.SystemActor, "create", "sample", "example", null, null, null, "test"));
+            new AuditChange(AuditChange.SystemActor, "create", "sample", entityId, null, null, null, "test"));
 
         var entry = Assert.Single(db.ChangeTracker.Entries<AuditRecord>());
         var id = entry.Entity.Id;
@@ -53,7 +54,7 @@ public sealed class BackendTests(BackendFixtures sql)
         await db.SaveChangesAsync();
         db.ChangeTracker.Clear();
 
-        Assert.Equal(id, (await db.Set<AuditRecord>().SingleAsync()).Id);
+        Assert.Equal(id, (await db.Set<AuditRecord>().SingleAsync(record => record.EntityId == entityId)).Id);
     }
 
     [Fact]
@@ -106,6 +107,7 @@ public sealed class BackendTests(BackendFixtures sql)
         var probe = app.Services.GetRequiredService<DeliveryProbe>();
         await using var scope = app.Services.CreateAsyncScope();
         var id = await SeedAsync(scope.ServiceProvider);
+        var entityId = id.ToString();
         var messages = scope.ServiceProvider.GetRequiredService<IMessageBus>();
 
         await messages.InvokeAsync(new RenameSample(id, "Committed", false));
@@ -114,7 +116,7 @@ public sealed class BackendTests(BackendFixtures sql)
 
         var db = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
         Assert.Equal("Committed", (await db.Entities.AsNoTracking().SingleAsync()).Name);
-        var audit = await db.Set<AuditRecord>().AsNoTracking().SingleAsync();
+        var audit = await db.Set<AuditRecord>().AsNoTracking().SingleAsync(record => record.EntityId == entityId);
         Assert.Equal("operator-1", audit.Actor);
         Assert.Equal("rename", audit.Action);
         Assert.Equal(nameof(SampleEntity), audit.EntityType);
@@ -126,7 +128,7 @@ public sealed class BackendTests(BackendFixtures sql)
         Assert.Equal(id.ToString(), audit.CorrelationId);
 
         var auditDb = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
-        Assert.Equal(audit.Id, (await auditDb.Set<AuditRecord>().SingleAsync()).Id);
+        Assert.Equal(audit.Id, (await auditDb.Set<AuditRecord>().SingleAsync(record => record.EntityId == entityId)).Id);
     }
 
     [Fact]
@@ -138,13 +140,15 @@ public sealed class BackendTests(BackendFixtures sql)
         await using var scope = app.Services.CreateAsyncScope();
         var id = await SeedAsync(scope.ServiceProvider);
         var messages = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+        var db = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
+        var auditIds = db.Set<AuditRecord>().OrderBy(record => record.Id).Select(record => record.Id);
+        var auditIdsBefore = await auditIds.ToListAsync();
 
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => messages.InvokeAsync(new RenameSample(id, "Rolled back", true)));
 
-        var db = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
         Assert.Equal("Original", (await db.Entities.AsNoTracking().SingleAsync()).Name);
-        Assert.Empty(await db.Set<AuditRecord>().AsNoTracking().ToListAsync());
+        Assert.Equal(auditIdsBefore, await auditIds.ToListAsync());
         await using var connection = new SqlConnection(connectionString);
         await connection.OpenAsync();
         await using var command = new SqlCommand("""
@@ -164,15 +168,17 @@ public sealed class BackendTests(BackendFixtures sql)
         await scope.ServiceProvider.GetRequiredService<IMessageBus>().InvokeAsync(new RenameSample(id, "Changed", false));
 
         var db = scope.ServiceProvider.GetRequiredService<SampleDbContext>();
-        var audit = await db.Set<AuditRecord>().SingleAsync();
+        var entityId = id.ToString();
+        var records = db.Set<AuditRecord>().Where(record => record.EntityId == entityId);
+        var audit = await records.SingleAsync();
         db.Entry(audit).Property(record => record.Actor).CurrentValue = "tampered";
         await Assert.ThrowsAsync<InvalidOperationException>(() => db.SaveChangesAsync());
         db.ChangeTracker.Clear();
-        db.Remove(await db.Set<AuditRecord>().SingleAsync());
+        db.Remove(await records.SingleAsync());
         Assert.Throws<InvalidOperationException>(() => db.SaveChanges());
         db.ChangeTracker.Clear();
 
-        Assert.Equal("operator-1", (await db.Set<AuditRecord>().SingleAsync()).Actor);
+        Assert.Equal("operator-1", (await records.SingleAsync()).Actor);
     }
 
     [Fact]
