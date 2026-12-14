@@ -55,7 +55,7 @@ def json_violations(source):
             if not SECRET_KEY.search(value) or value.lower().endswith("policy"):
                 continue
             start = assignment.end()
-            if JSON_NON_SECRET.match(source, start):
+            if source.startswith(("[", "{"), start) or JSON_NON_SECRET.match(source, start):
                 continue
             if source.startswith('"', start):
                 configured, _ = JSON_DECODER.raw_decode(source, start)
