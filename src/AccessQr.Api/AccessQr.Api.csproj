@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <UserSecretsId>AccessQr.Api</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../AccessQr.ServiceDefaults/AccessQr.ServiceDefaults.csproj" />
+    <ProjectReference Include="../Modules/AccessQr.IdentityAccess/AccessQr.IdentityAccess.csproj" />
+    <ProjectReference Include="../Modules/AccessQr.Catalogs/AccessQr.Catalogs.csproj" />
+    <ProjectReference Include="../Modules/AccessQr.People/AccessQr.People.csproj" />
+    <ProjectReference Include="../Modules/AccessQr.Visits/AccessQr.Visits.csproj" />
+    <ProjectReference Include="../Modules/AccessQr.Credentials/AccessQr.Credentials.csproj" />
+    <ProjectReference Include="../Modules/AccessQr.Notifications/AccessQr.Notifications.csproj" />
+    <ProjectReference Include="../Modules/AccessQr.Audit/AccessQr.Audit.csproj" />
+    <PackageReference Include="Aspire.Microsoft.EntityFrameworkCore.SqlServer" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design" PrivateAssets="all" />
+    <PackageReference Include="WolverineFx" />
+    <PackageReference Include="WolverineFx.EntityFrameworkCore" />
+    <PackageReference Include="WolverineFx.RuntimeCompilation" />
+    <PackageReference Include="WolverineFx.SqlServer" />
+    <PackageReference Include="FluentValidation.DependencyInjectionExtensions" />
+  </ItemGroup>
+</Project>

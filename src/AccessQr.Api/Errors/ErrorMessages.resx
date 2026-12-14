@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="VALIDATION_ERROR" xml:space="preserve"><value>Revisa los datos ingresados.</value></data>
+  <data name="INVALID_FIELD" xml:space="preserve"><value>Este campo no es válido.</value></data>
+  <data name="UNAUTHENTICATED" xml:space="preserve"><value>Inicia sesión para continuar.</value></data>
+  <data name="FORBIDDEN" xml:space="preserve"><value>No tienes permiso para realizar esta acción.</value></data>
+  <data name="NOT_FOUND" xml:space="preserve"><value>No se encontró el recurso.</value></data>
+  <data name="CONFLICT" xml:space="preserve"><value>La solicitud entra en conflicto con el estado actual.</value></data>
+  <data name="INTERNAL_ERROR" xml:space="preserve"><value>Ocurrió un error inesperado.</value></data>
+  <data name="REQUEST_ERROR" xml:space="preserve"><value>No se pudo procesar la solicitud.</value></data>
+</root>

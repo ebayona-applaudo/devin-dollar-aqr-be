@@ -1,0 +1,88 @@
+using System.Reflection;
+using AccessQr.Audit.Persistence;
+using AccessQr.Catalogs.Persistence;
+using AccessQr.Credentials.Persistence;
+using AccessQr.IdentityAccess.Persistence;
+using AccessQr.Notifications.Persistence;
+using AccessQr.People.Persistence;
+using AccessQr.SharedKernel.Audit;
+using AccessQr.SharedKernel.Persistence;
+using AccessQr.SharedKernel.Time;
+using AccessQr.SharedKernel.Validation;
+using AccessQr.Visits.Persistence;
+using JasperFx;
+using Microsoft.EntityFrameworkCore;
+using Wolverine;
+using Wolverine.EntityFrameworkCore;
+using Wolverine.SqlServer;
+
+namespace AccessQr.Api;
+
+public static class Infrastructure
+{
+    private static readonly Type[] ModuleContexts =
+    [
+        typeof(AuditDbContext), typeof(IdentityAccessDbContext), typeof(CatalogsDbContext),
+        typeof(PeopleDbContext), typeof(VisitsDbContext), typeof(CredentialsDbContext),
+        typeof(NotificationsDbContext)
+    ];
+
+    public static void AddAccessQrInfrastructure(this WebApplicationBuilder builder,
+        Action<WolverineOptions>? configureMessaging = null)
+    {
+        var connectionString = builder.Configuration.GetConnectionString("accessqr");
+        if (string.IsNullOrWhiteSpace(connectionString))
+            throw new InvalidOperationException("ConnectionStrings:accessqr must be configured.");
+
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<IUtcClock, UtcClock>();
+        builder.Services.AddScoped<IAuditWriter, AuditWriter>();
+        builder.Services.AddModuleDbContext<AuditDbContext>(connectionString, AuditDbContext.Schema);
+        builder.Services.AddModuleDbContext<IdentityAccessDbContext>(connectionString, IdentityAccessDbContext.Schema);
+        builder.Services.AddModuleDbContext<CatalogsDbContext>(connectionString, CatalogsDbContext.Schema);
+        builder.Services.AddModuleDbContext<PeopleDbContext>(connectionString, PeopleDbContext.Schema);
+        builder.Services.AddModuleDbContext<VisitsDbContext>(connectionString, VisitsDbContext.Schema);
+        builder.Services.AddModuleDbContext<CredentialsDbContext>(connectionString, CredentialsDbContext.Schema);
+        builder.Services.AddModuleDbContext<NotificationsDbContext>(connectionString, NotificationsDbContext.Schema);
+        builder.EnrichSqlServerDbContext<AuditDbContext>(settings => settings.DisableRetry = true);
+
+        builder.Host.UseWolverine(options =>
+        {
+            ApplyValidation(options, typeof(Infrastructure).Assembly);
+            options.PersistMessagesWithSqlServer(connectionString, "messaging");
+            options.AutoBuildMessageStorageOnStartup = builder.Environment.IsDevelopment()
+                ? AutoCreate.CreateOrUpdate : AutoCreate.None;
+            options.UseEntityFrameworkCoreTransactions();
+            options.Policies.AutoApplyTransactions();
+            options.Policies.UseDurableLocalQueues();
+            configureMessaging?.Invoke(options);
+        }, ExtensionDiscovery.ManualOnly);
+    }
+
+    public static void ApplyValidation(WolverineOptions options, Assembly applicationAssembly)
+    {
+        options.ApplicationAssembly = applicationAssembly;
+        foreach (var context in ModuleContexts)
+            options.Discovery.IncludeAssembly(context.Assembly);
+
+        options.UseRuntimeCompilation();
+        options.UseModuleValidation();
+    }
+
+    public static void UseModuleSqlServer<TContext>(this DbContextOptionsBuilder options,
+        string connectionString, string schema) where TContext : ModuleDbContext =>
+        options.UseSqlServer(connectionString, sql => sql.MigrationsAssembly(typeof(TContext).Assembly.GetName().Name)
+            .MigrationsHistoryTable(ModuleDbContext.MigrationHistoryTable, schema));
+
+    public static void AddModuleDbContext<TContext>(this IServiceCollection services, string connectionString, string schema)
+        where TContext : ModuleDbContext =>
+        services.AddDbContextWithWolverineIntegration<TContext>(
+            options => options.UseModuleSqlServer<TContext>(connectionString, schema), "messaging");
+
+    public static async Task MigrateAccessQrModulesAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        foreach (var type in ModuleContexts)
+            await ((DbContext)scope.ServiceProvider.GetRequiredService(type)).Database.MigrateAsync(cancellationToken);
+    }
+}

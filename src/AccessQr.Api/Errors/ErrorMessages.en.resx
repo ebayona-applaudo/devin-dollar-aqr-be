@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="VALIDATION_ERROR" xml:space="preserve"><value>Check the information you entered.</value></data>
+  <data name="INVALID_FIELD" xml:space="preserve"><value>This field is invalid.</value></data>
+  <data name="UNAUTHENTICATED" xml:space="preserve"><value>Sign in to continue.</value></data>
+  <data name="FORBIDDEN" xml:space="preserve"><value>You don’t have permission to perform this action.</value></data>
+  <data name="NOT_FOUND" xml:space="preserve"><value>The resource was not found.</value></data>
+  <data name="CONFLICT" xml:space="preserve"><value>The request conflicts with the current state.</value></data>
+  <data name="INTERNAL_ERROR" xml:space="preserve"><value>An unexpected error occurred.</value></data>
+  <data name="REQUEST_ERROR" xml:space="preserve"><value>The request could not be processed.</value></data>
+</root>
