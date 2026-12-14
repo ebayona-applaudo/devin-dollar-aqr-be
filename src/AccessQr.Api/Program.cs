@@ -20,6 +20,7 @@ if (app.Environment.IsDevelopment())
     await app.Services.MigrateAccessQrModulesAsync();
 
 app.UseAccessQrErrors();
+app.UseCors();
 app.MapDefaultEndpoints();
 await app.RunAsync();
 
