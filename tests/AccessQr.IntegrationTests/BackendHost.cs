@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 
 namespace AccessQr.IntegrationTests;
 
@@ -18,7 +19,8 @@ internal static class BackendHost
 {
     public static async Task<WebApplication> StartAsync(string connectionString, DeliveryProbe? probe = null,
         string environment = "Development", IReadOnlyDictionary<string, string?>? settings = null,
-        bool useTestServer = true)
+        bool useTestServer = true, Action<IServiceCollection>? configureServices = null,
+        Action<ILoggingBuilder>? configureLogging = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.Configuration["ConnectionStrings:accessqr"] = connectionString;
@@ -40,6 +42,8 @@ internal static class BackendHost
         });
         builder.AddCorporateDirectory();
         builder.AddAccessQrAuthentication();
+        configureServices?.Invoke(builder.Services);
+        configureLogging?.Invoke(builder.Logging);
 
         var app = builder.Build();
         try
@@ -56,6 +60,7 @@ internal static class BackendHost
                     """);
             }
 
+            app.UseForwardedHeaders();
             app.UseAccessQrErrors();
             app.UseCors();
             app.UseAuthentication();

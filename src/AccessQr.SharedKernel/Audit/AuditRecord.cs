@@ -2,7 +2,7 @@ using AccessQr.SharedKernel.Domain;
 
 namespace AccessQr.SharedKernel.Audit;
 
-public sealed class AuditRecord : Entity
+public sealed class AuditRecord : Entity, IAppendOnlyRecord
 {
     private AuditRecord() { }
 
