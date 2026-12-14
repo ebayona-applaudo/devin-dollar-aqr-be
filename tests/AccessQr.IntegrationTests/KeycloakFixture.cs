@@ -131,9 +131,6 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
     public async Task<SignInAttempt> SignInAsync(string email, string password, string? otpSecret,
         string? idpHint = null, string clientId = BackofficeClient)
     {
-        var redirectUri = string.Equals(clientId, WebAppClient, StringComparison.Ordinal)
-            ? WebAppRedirectUri
-            : RedirectUri;
         using var browser = new KeycloakBrowser();
         return await SignInAsync(browser, email, password, otpSecret, idpHint, clientId);
     }
@@ -141,6 +138,9 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
     internal async Task<SignInAttempt> SignInAsync(KeycloakBrowser browser, string email, string password,
         string? otpSecret, string? idpHint = null, string clientId = BackofficeClient)
     {
+        var redirectUri = string.Equals(clientId, WebAppClient, StringComparison.Ordinal)
+            ? WebAppRedirectUri
+            : RedirectUri;
         var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
         var query = new Dictionary<string, string?>
         {
