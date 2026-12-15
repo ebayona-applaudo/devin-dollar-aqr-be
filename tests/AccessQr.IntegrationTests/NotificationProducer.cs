@@ -22,3 +22,22 @@ public static class QueueTestNotificationHandler
         return queued.Select(item => item.Id).ToArray();
     }
 }
+
+public sealed record QueueTestRequestResolution(RequestResolution Resolution, bool RollBack = false);
+
+public static class QueueTestRequestResolutionHandler
+{
+    public static async Task<NotificationResult> Handle(QueueTestRequestResolution command, SampleDbContext db,
+        NotificationService notifications, IMessageContext messages, CancellationToken cancellationToken)
+    {
+        db.Entities.Add(new SampleEntity { Id = Guid.CreateVersion7(), Name = command.Resolution.Status.ToString() });
+        await db.SaveChangesAsync(cancellationToken);
+        var trigger = new NotificationTrigger("approver", "request resolved", "decision-test");
+        var queued = await notifications.EnqueueRequestResolvedAsync(db, messages, command.Resolution, trigger, cancellationToken);
+
+        if (command.RollBack)
+            throw new InvalidOperationException("The test decision should roll back.");
+
+        return queued;
+    }
+}
