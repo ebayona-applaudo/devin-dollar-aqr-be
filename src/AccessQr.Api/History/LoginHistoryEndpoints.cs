@@ -15,7 +15,9 @@ public static class LoginHistoryEndpoints
                 var parameters = new ListParameters(request.Query.Select(pair =>
                     KeyValuePair.Create(pair.Key, pair.Value.Select(value => value ?? string.Empty).ToArray())));
                 var page = parameters.ReadPage(ListLoginHistoryHandler.SortKeys);
-                return TypedResults.Ok(await bus.InvokeAsync<LoginHistoryResult>(new ListLoginHistory(page),
+                var descending = !request.Query.ContainsKey("sortOrder") || page.Descending;
+                return TypedResults.Ok(await bus.InvokeAsync<LoginHistoryResult>(
+                    new ListLoginHistory(page with { SortBy = "loggedInAt", Descending = descending }),
                     cancellationToken));
             })
             .RequireBackofficePermission("HISTORY:READ_LOGIN_HISTORY", PermissionDenialMessage.LoginHistory);

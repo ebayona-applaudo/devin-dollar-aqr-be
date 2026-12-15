@@ -101,6 +101,10 @@ public sealed class LoginHistoryTests(BackendFixtures fixtures, ITestOutputHelpe
         Assert.Equal(Start, ascending.Items[0].LoggedInAt);
         Assert.Equal(ascending.Items.Select(item => item.LoggedInAt).Order(),
             ascending.Items.Select(item => item.LoggedInAt));
+        Assert.Equal(ascending.Items.Select(item => item.Id),
+            (await ReadAsync(client, "?sortOrder=asc&pageSize=50")).Items.Select(item => item.Id));
+        Assert.Equal(first.Items.Select(item => item.Id),
+            (await ReadAsync(client, "?sortBy=loggedInAt")).Items.Select(item => item.Id));
 
         await AssertInvalidAsync(client, "?pageSize=20", "pageSize", "pageSize must be one of: 10, 25, 50.");
         await AssertInvalidAsync(client, "?page=0", "page", "page must be 1 or more.");
