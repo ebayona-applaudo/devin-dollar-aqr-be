@@ -1,0 +1,10 @@
+[
+  { "id": "01a27b6b-0a48-760e-a8e3-0e5f04f24333", "name": "Bodega" },
+  { "id": "01a27b6b-0a49-7ed4-b04c-1851c813c26b", "name": "Cafetería" },
+  { "id": "01a27b6b-0a4a-7745-9df7-91c3f2cd1cbe", "name": "Cuarto de IT" },
+  { "id": "01a27b6b-0a4b-7b2d-a3e4-2c85ef86e38c", "name": "Recepción" },
+  { "id": "01a27b6b-0a4c-733c-8787-bd598d009917", "name": "Zona de Carga" },
+  { "id": "01a27b6b-0a4d-78d6-ab4f-8793f9d825dd", "name": "Oficinas Administrativas" },
+  { "id": "01a27b6b-0a4e-773d-afab-30e1e1333baa", "name": "Sala de Juntas" },
+  { "id": "01a27b6b-0a4f-74ce-9b09-a5ddfb80495c", "name": "Parqueo" }
+]

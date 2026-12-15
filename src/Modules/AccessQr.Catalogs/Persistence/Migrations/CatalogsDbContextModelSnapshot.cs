@@ -24,6 +24,31 @@ namespace AccessQr.Catalogs.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("AccessQr.Catalogs.Domain.Area", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .UseCollation("Latin1_General_100_CI_AS");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Name")
+                        .IsUnique();
+
+                    b.ToTable("Areas", "catalogs");
+                });
+
             modelBuilder.Entity("AccessQr.Catalogs.Domain.Building", b =>
                 {
                     b.Property<Guid>("Id")
@@ -220,6 +245,24 @@ namespace AccessQr.Catalogs.Persistence.Migrations
                     b.HasIndex("Result", "EndedAt");
 
                     b.ToTable("HikCentralProfileSyncRuns", "catalogs");
+                });
+
+            modelBuilder.Entity("AccessQr.Catalogs.Domain.ProfileArea", b =>
+                {
+                    b.Property<Guid>("ProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid>("AreaId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("ProfileId", "AreaId");
+
+                    b.HasIndex("AreaId");
+
+                    b.ToTable("ProfileAreas", "catalogs");
                 });
 
             modelBuilder.Entity("AccessQr.Catalogs.Domain.RejectionReason", b =>
@@ -476,6 +519,21 @@ namespace AccessQr.Catalogs.Persistence.Migrations
                         {
                             t.ExcludeFromMigrations();
                         });
+                });
+
+            modelBuilder.Entity("AccessQr.Catalogs.Domain.ProfileArea", b =>
+                {
+                    b.HasOne("AccessQr.Catalogs.Domain.Area", null)
+                        .WithMany()
+                        .HasForeignKey("AreaId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("AccessQr.Catalogs.Domain.HikCentralProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("AccessQr.Catalogs.Domain.VisitFormField", b =>
