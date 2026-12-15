@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Resources;
 using System.Text.Json;
+using AccessQr.IdentityAccess.Permissions;
 using AccessQr.SharedKernel.Errors;
 using FluentValidation;
 
@@ -28,7 +29,7 @@ public sealed class ApiErrorMiddleware(RequestDelegate next, ILogger<ApiErrorMid
                 UnauthenticatedException => (StatusCodes.Status401Unauthorized, null),
                 ResourceNotFoundException => (StatusCodes.Status404NotFound, null),
                 StateConflictException => (StatusCodes.Status409Conflict, null),
-                ForbiddenException => (StatusCodes.Status403Forbidden, null),
+                ForbiddenException or BackofficePermissionDeniedException => (StatusCodes.Status403Forbidden, null),
                 ServiceUnavailableException unavailable => (StatusCodes.Status503ServiceUnavailable, unavailable.Code),
                 _ => (StatusCodes.Status500InternalServerError, (string?)null)
             };
@@ -37,12 +38,13 @@ public sealed class ApiErrorMiddleware(RequestDelegate next, ILogger<ApiErrorMid
                     exception.GetType().FullName, context.TraceIdentifier);
 
             context.Response.Clear();
-            await WriteErrorAsync(context, status, code, exception as ValidationException);
+            await WriteErrorAsync(context, status, code, exception as ValidationException,
+                (exception as BackofficePermissionDeniedException)?.Message);
         }
     }
 
     public static Task WriteErrorAsync(HttpContext context, int status, string? code,
-        ValidationException? validation = null)
+        ValidationException? validation = null, string? message = null)
     {
         code ??= status switch
         {
@@ -62,7 +64,7 @@ public sealed class ApiErrorMiddleware(RequestDelegate next, ILogger<ApiErrorMid
             .ToArray() ?? [];
         context.Response.StatusCode = status;
         return context.Response.WriteAsJsonAsync(
-            new ApiError(code, Translate(code), fields.Length == 1 ? fields[0].Field : null, fields),
+            new ApiError(code, message ?? Translate(code), fields.Length == 1 ? fields[0].Field : null, fields),
             cancellationToken: context.RequestAborted);
     }
 

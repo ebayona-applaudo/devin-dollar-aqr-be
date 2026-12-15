@@ -3,6 +3,7 @@ using AccessQr.Api.Authentication;
 using AccessQr.Api.Errors;
 using AccessQr.CorporateDirectory;
 using AccessQr.IdentityAccess.Endpoints;
+using AccessQr.IdentityAccess.Permissions;
 using AccessQr.SharedKernel.Time;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -20,7 +21,7 @@ internal static class BackendHost
     public static async Task<WebApplication> StartAsync(string connectionString, DeliveryProbe? probe = null,
         string environment = "Development", IReadOnlyDictionary<string, string?>? settings = null,
         bool useTestServer = true, Action<IServiceCollection>? configureServices = null,
-        Action<ILoggingBuilder>? configureLogging = null)
+        Action<ILoggingBuilder>? configureLogging = null, Action<WebApplication>? mapEndpoints = null)
     {
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = environment });
         builder.Configuration["ConnectionStrings:accessqr"] = connectionString;
@@ -65,11 +66,13 @@ internal static class BackendHost
             app.UseCors();
             app.UseAuthentication();
             app.UseAuthorization();
+            app.UseMiddleware<BackofficePermissionMiddleware>();
             app.MapDefaultEndpoints();
             app.MapSessionEndpoints();
             app.MapPermissionEndpoints();
             app.MapGet("/throw", () => ThrowUnexpectedException());
             app.MapGet("/test/user-time-offset", (UserTimeOffset offset) => offset.Hours);
+            mapEndpoints?.Invoke(app);
             await app.StartAsync();
             return app;
         }
