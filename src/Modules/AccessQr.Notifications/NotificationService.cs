@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AccessQr.Notifications.Domain;
@@ -9,6 +11,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
+using MimeKit;
 using Wolverine;
 
 namespace AccessQr.Notifications;
@@ -39,6 +42,9 @@ public sealed class NotificationService
     public async Task<IReadOnlyList<NotificationResult>> EnqueueAsync(ModuleDbContext producer, IMessageContext messages,
         NotificationRequest request, CancellationToken cancellationToken = default)
     {
+        if (request.Type is NotificationType.PASSWORD_RESET or NotificationType.PASSWORD_CHANGED)
+            throw new ArgumentException("Use the typed password email queue methods.", nameof(request));
+
         // The calling Wolverine handler owns the producer transaction and enrolled message context.
         await using var db = await JoinAsync(producer, cancellationToken);
         var addresses = request.Recipient.Address is { } address
@@ -49,6 +55,82 @@ public sealed class NotificationService
             await messages.PublishAsync(new DeliverNotification(notification.Id));
 
         return notifications.Select(Result).ToArray();
+    }
+
+    public Task<PasswordEmailQueueResult> EnqueuePasswordResetAsync(ModuleDbContext producer, IMessageContext messages,
+        PasswordEmailRecipient recipient, string resetLink, DateTimeOffset expiresAtUtc, NotificationTrigger trigger,
+        int offsetHours, CancellationToken cancellationToken = default)
+    {
+        if (!TryGetExternalAddress(recipient.Email, out var address))
+            return Task.FromResult(new PasswordEmailQueueResult(false, null));
+        if (!Uri.TryCreate(resetLink, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
+            throw new ArgumentException("A password reset link must be an absolute HTTP(S) URL.", nameof(resetLink));
+
+        var request = new NotificationRequest(NotificationType.PASSWORD_RESET, NotificationRecipient.Email(address),
+            JsonSerializer.SerializeToElement(new
+            {
+                firstName = recipient.FirstName, lastName = recipient.LastName,
+                resetLink, expiresAt = expiresAtUtc.ToUniversalTime()
+            }), trigger, offsetHours);
+        var linkHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resetLink)));
+        return EnqueuePasswordEmailAsync(producer, messages, request, $"{recipient.UserId:N}:{linkHash}", cancellationToken);
+    }
+
+    public Task<PasswordEmailQueueResult> EnqueuePasswordChangedAsync(ModuleDbContext producer, IMessageContext messages,
+        PasswordEmailRecipient recipient, DateTimeOffset changedAtUtc, NotificationTrigger trigger,
+        int? offsetHours = null, CancellationToken cancellationToken = default)
+    {
+        if (!TryGetExternalAddress(recipient.Email, out var address))
+            return Task.FromResult(new PasswordEmailQueueResult(false, null));
+
+        var request = new NotificationRequest(NotificationType.PASSWORD_CHANGED, NotificationRecipient.Email(address),
+            JsonSerializer.SerializeToElement(new
+            {
+                firstName = recipient.FirstName, lastName = recipient.LastName,
+                email = address, changedAt = changedAtUtc.ToUniversalTime()
+            }), trigger, offsetHours);
+        return EnqueuePasswordEmailAsync(producer, messages, request,
+            FormattableString.Invariant($"{recipient.UserId:N}:{changedAtUtc.UtcTicks}"), cancellationToken);
+    }
+
+    private async Task<PasswordEmailQueueResult> EnqueuePasswordEmailAsync(ModuleDbContext producer, IMessageContext messages,
+        NotificationRequest request, string key, CancellationToken cancellationToken)
+    {
+        await using var db = await JoinAsync(producer, cancellationToken);
+        var resource = $"accessqr-notification-enqueue:{request.Type}:{key}";
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DECLARE @result int;
+            EXEC @result = sys.sp_getapplock @Resource={resource}, @LockMode='Exclusive', @LockOwner='Transaction';
+            IF @result < 0 THROW 51000, 'Could not acquire notification enqueue lock.', 1;
+            """, cancellationToken);
+        var existing = await db.Notifications.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Type == request.Type && item.IdempotencyKey == key, cancellationToken);
+        if (existing is not null)
+            return new PasswordEmailQueueResult(true, Result(existing));
+
+        var notifications = await PrepareAsync(db, request, [request.Recipient.Address!],
+            persistData: true, cancellationToken, key);
+        var notification = notifications.Single();
+        await db.SaveChangesAsync(cancellationToken);
+        if (notification.Status == NotificationStatus.Pending)
+            await messages.PublishAsync(new DeliverNotification(notification.Id));
+
+        return new PasswordEmailQueueResult(true, Result(notification));
+    }
+
+    private static bool TryGetExternalAddress(string email, out string address)
+    {
+        address = "";
+        if (!MailboxAddress.TryParse(email, out var mailbox) || string.IsNullOrEmpty(mailbox.Domain))
+            return false;
+
+        var domain = mailbox.Domain.TrimEnd('.');
+        if (domain.Equals("dollarcity.com", StringComparison.OrdinalIgnoreCase) ||
+            domain.Equals("camco.com.sv", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        address = mailbox.Address;
+        return true;
     }
 
     public async Task<bool> CancelAsync(ModuleDbContext producer, Guid id, CancellationToken cancellationToken = default)
@@ -64,7 +146,9 @@ public sealed class NotificationService
             return false;
 
         var notification = await db.Notifications.SingleAsync(item => item.Id == id, cancellationToken);
-        AppendAudit(db, notification, "NOTIFICATION_CANCELLED");
+        var version = await db.Templates.Where(item => item.Id == notification.TemplateId)
+            .Select(item => (int?)item.Version).SingleOrDefaultAsync(cancellationToken);
+        AppendAudit(_audit, db, notification, "NOTIFICATION_CANCELLED", version);
         await db.SaveChangesAsync(cancellationToken);
         return true;
     }
@@ -86,7 +170,7 @@ public sealed class NotificationService
     }
 
     private async Task<List<Notification>> PrepareAsync(NotificationsDbContext db, NotificationRequest request,
-        IReadOnlyList<string> addresses, bool persistData, CancellationToken cancellationToken)
+        IReadOnlyList<string> addresses, bool persistData, CancellationToken cancellationToken, string? idempotencyKey = null)
     {
         if (!Enum.IsDefined(request.Type))
             throw new ArgumentOutOfRangeException(nameof(request), "Unknown notification type.");
@@ -107,13 +191,13 @@ public sealed class NotificationService
             var data = status == NotificationStatus.Pending && persistData
                 ? _protector.Protect(BuildData(request).GetRawText()) : null;
             var notification = new Notification(request.Type, template?.Id, recipient, data,
-                offset, request.Trigger, _clock.UtcNow, status, reason);
+                offset, request.Trigger, _clock.UtcNow, status, reason, idempotencyKey);
             db.Notifications.Add(notification);
-            AppendAudit(db, notification, "NOTIFICATION_ENQUEUED");
+            AppendAudit(_audit, db, notification, "NOTIFICATION_ENQUEUED", template?.Version);
             if (status == NotificationStatus.Suppressed)
-                AppendAudit(db, notification, "NOTIFICATION_SUPPRESSED");
+                AppendAudit(_audit, db, notification, "NOTIFICATION_SUPPRESSED", template?.Version);
             if (status == NotificationStatus.Undeliverable)
-                AppendAudit(db, notification, "NOTIFICATION_FAILED");
+                AppendAudit(_audit, db, notification, "NOTIFICATION_FAILED", template?.Version);
             result.Add(notification);
         }
 
@@ -152,12 +236,10 @@ public sealed class NotificationService
         }
     }
 
-    private void AppendAudit(NotificationsDbContext db, Notification notification, string action) =>
-        AppendAudit(_audit, db, notification, action);
-
-    internal static void AppendAudit(IAuditWriter audit, NotificationsDbContext db, Notification notification, string action) =>
+    internal static void AppendAudit(IAuditWriter audit, NotificationsDbContext db, Notification notification, string action,
+        int? templateVersion) =>
         audit.Append(db, new AuditChange(notification.Actor, action, "NOTIFICATION", notification.Id.ToString(),
             null, JsonSerializer.Serialize(new { Type = notification.Type.ToString(), notification.TemplateId,
-                Status = notification.Status.ToString(), notification.Reason, notification.Trigger }),
+                TemplateVersion = templateVersion, Status = notification.Status.ToString(), notification.Reason, notification.Trigger }),
             notification.IpAddress, notification.CorrelationId));
 }

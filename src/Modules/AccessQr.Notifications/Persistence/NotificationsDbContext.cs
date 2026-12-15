@@ -27,6 +27,9 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         notification.Property(item => item.Status).HasConversion<string>().HasMaxLength(24);
         notification.Property(item => item.Recipient).HasMaxLength(256);
         notification.Property(item => item.ProtectedData);
+        notification.Property(item => item.IdempotencyKey).HasMaxLength(97);
+        notification.HasIndex(item => new { item.Type, item.IdempotencyKey }).IsUnique()
+            .HasFilter("[IdempotencyKey] IS NOT NULL");
         notification.Property(item => item.Actor).HasMaxLength(256);
         notification.Property(item => item.Trigger).HasMaxLength(128);
         notification.Property(item => item.CorrelationId).HasMaxLength(128);

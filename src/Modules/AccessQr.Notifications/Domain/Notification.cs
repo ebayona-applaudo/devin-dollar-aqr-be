@@ -8,7 +8,7 @@ public sealed class Notification : Entity
 
     internal Notification(NotificationType type, Guid? templateId, string? recipient,
         string? protectedData, int offsetHours, NotificationTrigger trigger, DateTimeOffset createdAt,
-        NotificationStatus status, string? reason)
+        NotificationStatus status, string? reason, string? idempotencyKey)
     {
         Type = type;
         TemplateId = templateId;
@@ -22,12 +22,14 @@ public sealed class Notification : Entity
         CreatedAt = createdAt;
         Status = status;
         Reason = reason;
+        IdempotencyKey = idempotencyKey;
     }
 
     public NotificationType Type { get; private set; }
     public Guid? TemplateId { get; private set; }
     public string? Recipient { get; private set; }
     internal string? ProtectedData { get; private set; }
+    internal string? IdempotencyKey { get; private set; }
     public int OffsetHours { get; private set; }
     public string Actor { get; private set; } = "";
     public string Trigger { get; private set; } = "";
