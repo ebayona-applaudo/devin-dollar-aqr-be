@@ -9,11 +9,15 @@
   <data name="VISIT_FORM_CONFIGURATION_CONFLICT" xml:space="preserve"><value>Another user changed the configuration. Reload the page to see the changes.</value></data>
   <data name="VISIT_FORM_LOCKED_FIELD" xml:space="preserve"><value>This field cannot be disabled</value></data>
   <data name="VISIT_FORM_REQUIRED_DISABLED" xml:space="preserve"><value>A disabled field cannot be required.</value></data>
+  <data name="VISIT_FORM_MAX_VISITORS_REQUIRED" xml:space="preserve"><value>This field is required</value></data>
+  <data name="VISIT_FORM_MAX_VISITORS_POSITIVE" xml:space="preserve"><value>Must be greater than 0</value></data>
+  <data name="VISIT_FORM_MAX_VISITORS_INTEGER" xml:space="preserve"><value>Only positive whole numbers are accepted</value></data>
   <data name="VISIT_FORM_UNKNOWN_FIELD" xml:space="preserve"><value>The configuration contains an unknown field.</value></data>
   <data name="VISIT_FORM_DUPLICATE_FIELD" xml:space="preserve"><value>This field appears more than once.</value></data>
   <data name="VISIT_FORM_MISSING_FIELD" xml:space="preserve"><value>This predefined field is missing.</value></data>
   <data name="UNAUTHENTICATED" xml:space="preserve"><value>Sign in to continue.</value></data>
   <data name="TOKEN_MISSING" xml:space="preserve"><value>Sign in to continue.</value></data>
+  <data name="MFA_REQUIRED" xml:space="preserve"><value>Sign in to continue.</value></data>
   <data name="INVALID_TOKEN" xml:space="preserve"><value>There was a problem with your session. Please sign in again.</value></data>
   <data name="USER_RESOLUTION_UNAVAILABLE" xml:space="preserve"><value>Your user could not be resolved. Try again.</value></data>
   <data name="FORBIDDEN" xml:space="preserve"><value>You don’t have permission to perform this action.</value></data>
@@ -26,4 +30,6 @@
   <data name="VISIT_FORM_DUPLICATE_NAME" xml:space="preserve"><value>A field with this name already exists</value></data>
   <data name="VISIT_FORM_TYPE_REQUIRED" xml:space="preserve"><value>You must select an option</value></data>
   <data name="VISIT_FORM_CUSTOM_IMMUTABLE" xml:space="preserve"><value>The field type cannot change once created.</value></data>
+  <data name="EXPORT_TOO_LARGE" xml:space="preserve"><value>The export exceeds the maximum number of records allowed. Apply more filters and try again.</value></data>
+  <data name="EXPORT_TIMEOUT" xml:space="preserve"><value>The export took too long. Apply more filters and try again.</value></data>
 </root>

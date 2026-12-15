@@ -4,13 +4,17 @@ namespace AccessQr.Catalogs.Domain;
 
 public sealed class VisitFormConfiguration(DateTimeOffset updatedAt) : Entity
 {
+    public const int DefaultMaxVisitorsPerRequest = 10;
+
+    public int MaxVisitorsPerRequest { get; private set; } = DefaultMaxVisitorsPerRequest;
     public int Version { get; private set; } = 1;
     public DateTimeOffset UpdatedAt { get; private set; } = updatedAt;
     public Guid? UpdatedBy { get; private set; }
     public List<VisitFormField> Fields { get; } = [];
 
-    public void RecordUpdate(DateTimeOffset now, Guid actor)
+    public void RecordUpdate(DateTimeOffset now, Guid actor, int maxVisitorsPerRequest)
     {
+        MaxVisitorsPerRequest = maxVisitorsPerRequest;
         Version++;
         UpdatedAt = now;
         UpdatedBy = actor;

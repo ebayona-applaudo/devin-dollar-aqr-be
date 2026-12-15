@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace AccessQr.Catalogs.Commands;
 
 public sealed record VisitFormSaveRequest(int? Version, VisitFormFieldUpdate?[]? Fields,
-    VisitFormCustomFieldUpdate?[]? CustomFields = null);
+    JsonElement? MaxVisitorsPerRequest, VisitFormCustomFieldUpdate?[]? CustomFields = null);
 public sealed record VisitFormFieldUpdate(string? Key, bool? Enabled, bool? Required);
 public sealed record VisitFormCustomFieldUpdate(Guid? Id, string? Section, string? Name, string? Type,
     bool? Enabled, bool? Required);
@@ -31,6 +31,7 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
             .ToDictionary(field => field.Id);
         var updates = new Dictionary<string, VisitFormFieldUpdate>(StringComparer.Ordinal);
         var issues = new List<VisitFormIssue>();
+        var maxVisitors = ValidateMaxVisitors(request.MaxVisitorsPerRequest, issues);
         if (request.Version is null)
             issues.Add(new("version", "INVALID_FIELD"));
         foreach (var update in request.Fields ?? [])
@@ -106,9 +107,15 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
             }
         }
 
+        if (maxVisitors != configuration.MaxVisitorsPerRequest)
+        {
+            before.Add(new { configuration.MaxVisitorsPerRequest });
+            after.Add(new { MaxVisitorsPerRequest = maxVisitors });
+        }
+
         if (before.Count > 0 || after.Count > 0)
         {
-            configuration.RecordUpdate(now, actor);
+            configuration.RecordUpdate(now, actor, maxVisitors);
             audit.Append(db, new AuditChange(actor.ToString(), "VISIT_FORM_CONFIGURATION_UPDATED",
                 nameof(VisitFormConfiguration), configuration.Id.ToString(),
                 JsonSerializer.Serialize(before, JsonSerializerOptions.Web),
@@ -177,6 +184,20 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
 
     private static object CustomSnapshot(VisitFormField field) =>
         new { field.Id, field.Section, field.Name, field.Type, field.Enabled, field.Required };
+
+    private static int ValidateMaxVisitors(JsonElement? value, List<VisitFormIssue> issues)
+    {
+        const string field = "maxVisitorsPerRequest";
+        if (value is null)
+            issues.Add(new(field, "VISIT_FORM_MAX_VISITORS_REQUIRED"));
+        else if (value.Value.ValueKind != JsonValueKind.Number || !value.Value.TryGetInt32(out var count))
+            issues.Add(new(field, "VISIT_FORM_MAX_VISITORS_INTEGER"));
+        else if (count <= 0)
+            issues.Add(new(field, "VISIT_FORM_MAX_VISITORS_POSITIVE"));
+        else
+            return count;
+        return 0;
+    }
 
     private sealed record FieldFlags(string Key, bool Enabled, bool Required);
 }

@@ -45,8 +45,10 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures)
             create.EnsureSuccessStatusCode();
         }
 
-        var tokenWithUa = (await Keycloak.SignInAsync(email, password, otpSecret: null, clientId: KeycloakFixture.WebAppClient)).Token;
-        var tokenWithoutUa = (await Keycloak.SignInAsync(email, password, otpSecret: null, clientId: KeycloakFixture.WebAppClient)).Token;
+        var (enrollment, secret) = await Keycloak.EnrollWebAppOtpAsync(email, password);
+        var tokenWithUa = Assert.IsType<string>(enrollment.AccessToken);
+        Assert.True(KeycloakFixture.Claims(tokenWithUa).GetProperty("mfa_verified").GetBoolean());
+        var tokenWithoutUa = (await Keycloak.SignInAsync(email, password, secret, clientId: KeycloakFixture.WebAppClient)).Token;
 
         await using var app = await StartBackendAsync(fixtures.NewDatabase());
         using var client = app.GetTestClient();
@@ -128,6 +130,34 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures)
         Assert.False(string.IsNullOrWhiteSpace(recorded.IpAddress));
         Assert.Equal(LoginUserAgents.KeycloakEvent, recorded.UserAgent);
         Assert.False(string.IsNullOrWhiteSpace(recorded.KeycloakEventId));
+    }
+
+    [Fact]
+    public async Task Wrong_WebApp_otp_records_a_single_external_credentials_failure()
+    {
+        const string email = "ext.host@example.com";
+        await using var app = await StartBackendAsync(fixtures.NewDatabase());
+        using var admin = await Keycloak.CreateAdminClientAsync();
+        var userId = await FindKeycloakUserIdAsync(admin, email);
+        var eventsPath = $"accessqr/events?type=LOGIN_ERROR&client={KeycloakFixture.WebAppClient}&user={userId}";
+        var before = await admin.GetFromJsonAsync<JsonElement[]>(eventsPath);
+
+        var attempt = await Keycloak.SignInWithWrongWebAppOtpAsync(email, Keycloak.ExtHostPassword);
+        Assert.Null(attempt.AccessToken);
+        Assert.Contains("name=\"otp\"", attempt.Page, StringComparison.Ordinal);
+
+        var after = await admin.GetFromJsonAsync<JsonElement[]>(eventsPath);
+        var @event = Assert.Single(after!, entry => !before!.Any(existing =>
+            existing.GetProperty("id").GetString() == entry.GetProperty("id").GetString()));
+        Assert.Equal("invalid_user_credentials", @event.GetProperty("error").GetString());
+        var id = @event.GetProperty("id").GetString();
+        await InvokeSyncAsync(app);
+        await InvokeSyncAsync(app);
+        await using var scope = app.Services.CreateAsyncScope();
+        var record = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().LoginRecords
+            .AsNoTracking().SingleAsync(entry => entry.KeycloakEventId == id);
+        Assert.Equal(LoginResults.InvalidCredentials, record.Result);
+        Assert.Equal(AuthenticationMethods.ExternalCredentials, record.AuthenticationMethod);
     }
 
     [Fact]

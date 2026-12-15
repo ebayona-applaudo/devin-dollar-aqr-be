@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AccessQr.Api;
+using AccessQr.Audit.Persistence;
 using AccessQr.IdentityAccess.Domain;
 using AccessQr.IdentityAccess.Permissions;
 using AccessQr.IdentityAccess.Persistence;
@@ -93,6 +94,50 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
             Assert.True(claims.GetProperty("mfa_verified").GetBoolean());
             Assert.False(claims.TryGetProperty("identity_provider", out _));
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Password_reset_requires_a_new_WebApp_sign_in_with_otp(bool hasOtp)
+    {
+        var email = $"reset-{Guid.NewGuid():N}@example.com";
+        var oldPassword = KeycloakFixture.NewPassword();
+        using var admin = await Keycloak.CreateAdminClientAsync();
+        using var create = await admin.PostAsJsonAsync("accessqr/users", new
+        {
+            username = email, email, firstName = "Test", lastName = "Reset", enabled = true, emailVerified = true,
+            credentials = new[] { new { type = "password", value = oldPassword, temporary = false } }
+        });
+        create.EnsureSuccessStatusCode();
+        string? otpSecret = null;
+        if (hasOtp)
+        {
+            var (enrollment, secret) = await Keycloak.EnrollWebAppOtpAsync(email, oldPassword);
+            Assert.True(enrollment.AccessToken is not null, "Precondition: user enrolled OTP.");
+            otpSecret = secret;
+        }
+
+        using var browser = new KeycloakBrowser();
+        var newPassword = KeycloakFixture.NewPassword();
+        var reset = await Keycloak.ResetWebAppPasswordAsync(browser, email, newPassword);
+        Assert.True(reset.Code is null, "Password recovery must not issue an authorization code.");
+
+        var afterReset = await Keycloak.SignInAsync(browser, email, newPassword, otpSecret: null,
+            clientId: KeycloakFixture.WebAppClient, handleChallenge: step =>
+            {
+                if (otpSecret is not null)
+                {
+                    Assert.True(step.Page.Contains("name=\"otp\"", StringComparison.Ordinal),
+                        "User with an enrolled factor must reach the OTP challenge.");
+                    return new() { ["otp"] = KeycloakFixture.Totp(otpSecret) };
+                }
+
+                var secret = KeycloakBrowser.ReadOtpSetupSecret(step.Page);
+                return new() { ["totpSecret"] = secret, ["totp"] = KeycloakFixture.Totp(secret) };
+            });
+        Assert.True(afterReset.AccessToken is not null, "Password and OTP must complete the new sign-in.");
+        Assert.True(KeycloakFixture.Claims(afterReset.Token).GetProperty("mfa_verified").GetBoolean());
     }
 
     [Fact]
@@ -468,6 +513,58 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
     }
 
     [Fact]
+    public async Task WebApp_password_only_token_requires_mfa_before_user_resolution_and_writes_no_login()
+    {
+        var token = await GetPasswordOnlyWebAppTokenAsync();
+        var claims = KeycloakFixture.Claims(token);
+        Assert.Equal(KeycloakFixture.WebAppClient, claims.GetProperty("azp").GetString());
+        Assert.False(claims.TryGetProperty("mfa_verified", out _));
+        Assert.False(claims.TryGetProperty("identity_provider", out _));
+
+        var connectionString = fixtures.NewDatabase();
+        await using var app = await StartBackendAsync(connectionString);
+        using var client = app.GetTestClient();
+
+        using var session = await StartSessionAsync(client, token);
+        var error = await AssertErrorAsync(session, HttpStatusCode.Unauthorized, "MFA_REQUIRED");
+        Assert.Equal("Debe iniciar sesión para continuar.", error.Message);
+        Assert.Null(error.Field);
+        using var permissions = await RequestPermissionsAsync(client, token);
+        await AssertErrorAsync(permissions, HttpStatusCode.Unauthorized, "MFA_REQUIRED");
+        await using (var scope = app.Services.CreateAsyncScope())
+            Assert.False(await scope.ServiceProvider.GetRequiredService<AuditDbContext>().LoginRecords.AnyAsync());
+
+        var database = new SqlConnectionStringBuilder(connectionString).InitialCatalog;
+        var master = new SqlConnectionStringBuilder(connectionString) { InitialCatalog = "master" }.ConnectionString;
+        await SetDatabaseStateAsync(master, database, "OFFLINE WITH ROLLBACK IMMEDIATE");
+        try
+        {
+            using var offlineSession = await StartSessionAsync(client, token);
+            await AssertErrorAsync(offlineSession, HttpStatusCode.Unauthorized, "MFA_REQUIRED");
+        }
+        finally
+        {
+            await SetDatabaseStateAsync(master, database, "ONLINE");
+            await WaitUntilReachableAsync(connectionString);
+        }
+    }
+
+    [Fact]
+    public async Task WebApp_brokered_employee_does_not_require_the_Keycloak_mfa_claim()
+    {
+        var token = (await Keycloak.SignInEmployeeAsync("building.admin@dollarcity.com",
+            clientId: KeycloakFixture.WebAppClient)).Token;
+        var claims = KeycloakFixture.Claims(token);
+        Assert.Equal("microsoft", claims.GetProperty("identity_provider").GetString());
+        Assert.False(claims.TryGetProperty("mfa_verified", out _));
+
+        await using var app = await StartBackendAsync(fixtures.NewDatabase());
+        using var client = app.GetTestClient();
+        using var session = await StartSessionAsync(client, token);
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+    }
+
+    [Fact]
     public async Task Session_answers_503_when_the_database_is_unavailable()
     {
         var token = (await Keycloak.SignInEmployeeAsync("dual.role@dollarcity.com")).Token;
@@ -530,6 +627,63 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
     {
         using var update = await admin.PutAsJsonAsync("accessqr", settings);
         update.EnsureSuccessStatusCode();
+    }
+
+    private async Task<string> GetPasswordOnlyWebAppTokenAsync()
+    {
+        const string alias = "test-password-only";
+        const string flowsPath = "accessqr/authentication/flows";
+        using var admin = await Keycloak.CreateAdminClientAsync();
+        var clients = await admin.GetFromJsonAsync<JsonElement[]>($"accessqr/clients?clientId={KeycloakFixture.WebAppClient}");
+        var client = Assert.Single(clients!);
+        var clientPath = $"accessqr/clients/{client.GetProperty("id").GetString()}";
+        using var copy = await admin.PostAsJsonAsync($"{flowsPath}/direct%20grant/copy", new { newName = alias });
+        copy.EnsureSuccessStatusCode();
+        var flowId = copy.Headers.Location!.Segments[^1];
+        try
+        {
+            var executionsPath = $"{flowsPath}/{alias}/executions";
+            var executions = await admin.GetFromJsonAsync<JsonElement[]>(executionsPath);
+            var otpFlow = Assert.Single(executions!, execution =>
+                execution.TryGetProperty("authenticationFlow", out var isFlow) && isFlow.GetBoolean());
+            using var disableOtp = await admin.PutAsJsonAsync(executionsPath, new
+            {
+                id = otpFlow.GetProperty("id").GetString(),
+                requirement = "DISABLED"
+            });
+            disableOtp.EnsureSuccessStatusCode();
+            using var enableGrant = await admin.PutAsJsonAsync(clientPath, new
+            {
+                directAccessGrantsEnabled = true,
+                authenticationFlowBindingOverrides = new { direct_grant = flowId }
+            });
+            enableGrant.EnsureSuccessStatusCode();
+
+            using var http = new HttpClient();
+            using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+            {
+                ["grant_type"] = "password",
+                ["client_id"] = KeycloakFixture.WebAppClient,
+                ["username"] = "tenant.admin@example.com",
+                ["password"] = Keycloak.TenantAdminPassword,
+                ["scope"] = "openid"
+            });
+            using var response = await http.PostAsync($"{Keycloak.Authority}/protocol/openid-connect/token", form);
+            response.EnsureSuccessStatusCode();
+            var result = await response.Content.ReadFromJsonAsync<JsonElement>();
+            return result.GetProperty("access_token").GetString()!;
+        }
+        finally
+        {
+            using var restore = await admin.PutAsJsonAsync(clientPath, new
+            {
+                directAccessGrantsEnabled = false,
+                authenticationFlowBindingOverrides = new { direct_grant = "" }
+            });
+            restore.EnsureSuccessStatusCode();
+            using var delete = await admin.DeleteAsync($"{flowsPath}/{flowId}");
+            delete.EnsureSuccessStatusCode();
+        }
     }
 
     private Task<SignInAttempt> SignInThroughAsync(string clientId) =>
