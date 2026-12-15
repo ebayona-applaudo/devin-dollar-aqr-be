@@ -33,4 +33,5 @@ public sealed class BackofficeRole : Entity
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
     public DateTimeOffset? ArchivedAt { get; private set; }
+    public int Version { get; private set; } = 1;
 }
