@@ -143,6 +143,7 @@ public static class Infrastructure
         builder.Services.AddScoped<ListHikCentralProfiles>();
         builder.Services.AddScoped<GetActiveRejectionReasons>();
         builder.Services.AddScoped<SaveVisitFormConfiguration>();
+        builder.Services.AddScoped<ChangeBuildingStatus>();
         builder.Services.AddModuleDbContext<PeopleDbContext>(connectionString, PeopleDbContext.Schema);
         builder.Services.AddModuleDbContext<VisitsDbContext>(connectionString, VisitsDbContext.Schema);
         builder.Services.AddModuleDbContext<CredentialsDbContext>(connectionString, CredentialsDbContext.Schema);
