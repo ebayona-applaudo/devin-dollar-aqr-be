@@ -26,7 +26,6 @@ public sealed class HikCentralOptions
     public string AppSecret { get; init; } = string.Empty;
     public string UserId { get; init; } = string.Empty;
     public bool TrustDevelopmentCertificate { get; init; }
-    public TimeOnly ProfileSyncUtc { get; init; }
     public TimeOnly ChangeMonitoringUtc { get; init; }
     public TimeSpan CallTimeout { get; init; } = TimeSpan.FromSeconds(60);
     public TimeSpan HealthCheckTimeout { get; init; } = TimeSpan.FromSeconds(5);

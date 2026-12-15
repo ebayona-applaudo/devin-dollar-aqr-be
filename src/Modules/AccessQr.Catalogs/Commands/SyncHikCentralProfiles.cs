@@ -26,7 +26,7 @@ public sealed class HikCentralProfileSyncOptions
 }
 
 public sealed record SyncHikCentralProfiles(HikCentralSyncOrigin Origin, Guid? ActorUserId, string ActorEmail,
-    string? OriginIp, int OffsetHours, string CorrelationId);
+    string? OriginIp, int OffsetHours, string CorrelationId, DateTimeOffset? ScheduledFor = null);
 
 public sealed record HikCentralProfileReactivated(Guid ProfileId);
 public sealed record HikCentralProfileSyncFinished(Guid RunId);
@@ -43,6 +43,7 @@ public sealed record HikCentralProfileSyncResponse(Guid RunId, string Status, Da
 public sealed record HikCentralProfileSyncOutcome(HikCentralProfileSyncResponse? Response, string? ErrorCode)
 {
     public const string InProgress = "SYNC_IN_PROGRESS";
+    public const string AlreadyRecorded = "SYNC_ALREADY_RECORDED";
     public const string Unexpected = "HIKCENTRAL_UNEXPECTED_ERROR";
     public const string UnexpectedMessage = "Error durante sincronización. Contacta al administrador.";
 }
@@ -75,6 +76,9 @@ public static class SyncHikCentralProfilesHandler
             await lockConnection.OpenAsync(token);
             if (!await AcquireAsync(lockConnection, token))
                 return new(null, HikCentralProfileSyncOutcome.InProgress);
+            if (command.ScheduledFor is { } scheduledFor && await db.HikCentralProfileSyncRuns
+                    .AnyAsync(run => run.ScheduledFor == scheduledFor, token))
+                return new(null, HikCentralProfileSyncOutcome.AlreadyRecorded);
 
             path = VersionPath;
             var client = scope.ServiceProvider.GetRequiredService<IHikCentralClient>();
@@ -199,6 +203,7 @@ public static class SyncHikCentralProfilesHandler
             StartedAt = startedAt,
             EndedAt = endedAt,
             Origin = command.Origin,
+            ScheduledFor = command.ScheduledFor,
             ActorUserId = command.ActorUserId,
             ActorEmail = command.ActorEmail,
             OriginIp = command.OriginIp,

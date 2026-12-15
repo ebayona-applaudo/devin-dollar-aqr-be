@@ -1,0 +1,233 @@
+using AccessQr.Catalogs.Domain;
+using AccessQr.Catalogs.Persistence;
+using AccessQr.SharedKernel.Time;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Wolverine;
+using Wolverine.Attributes;
+using Wolverine.Util;
+
+namespace AccessQr.Catalogs.Commands;
+
+public sealed class HikCentralProfileSyncScheduleOptions
+{
+    public const string Section = "HikCentralProfileSyncSchedule";
+    public bool Enabled { get; set; } = true;
+    public TimeOnly DailyTimeUtc { get; set; } = new(2, 0);
+    public string SystemActorEmail { get; set; } = "system@accessqr";
+    public int MaxLatenessMinutes { get; set; } = 10;
+}
+
+public sealed record RunScheduledProfileSync(DateTimeOffset DueAtUtc);
+
+public static class ProfileSyncSchedule
+{
+    public const string SystemOriginIp = "system";
+
+    public static DateTimeOffset NextOccurrenceUtc(DateTimeOffset nowUtc, TimeOnly dailyTimeUtc)
+    {
+        var utc = nowUtc.ToUniversalTime();
+        var today = new DateTimeOffset(DateOnly.FromDateTime(utc.UtcDateTime), dailyTimeUtc, TimeSpan.Zero);
+        return today > utc ? today : today.AddDays(1);
+    }
+}
+
+public interface IHikCentralProfileSync
+{
+    Task<HikCentralProfileSyncOutcome> RunAsync(SyncHikCentralProfiles command, CancellationToken cancellationToken);
+}
+
+public sealed class HikCentralProfileSync(IMessageBus bus) : IHikCentralProfileSync
+{
+    public Task<HikCentralProfileSyncOutcome> RunAsync(SyncHikCentralProfiles command,
+        CancellationToken cancellationToken) =>
+        bus.InvokeAsync<HikCentralProfileSyncOutcome>(command, cancellationToken);
+}
+
+public interface IHikCentralProfileSyncScheduler
+{
+    Task ScheduleNextAsync(CancellationToken cancellationToken);
+}
+
+public sealed class HikCentralProfileSyncScheduler(
+    IServiceScopeFactory scopes,
+    IOptionsMonitor<HikCentralProfileSyncScheduleOptions> options,
+    IUtcClock clock,
+    ILogger<HikCentralProfileSyncScheduler> logger) : IHikCentralProfileSyncScheduler
+{
+    private const string LockName = "HikCentralProfileSyncSchedule";
+    private static readonly string MessageType = typeof(RunScheduledProfileSync).ToMessageTypeName();
+
+    public async Task ScheduleNextAsync(CancellationToken cancellationToken)
+    {
+        var settings = options.CurrentValue;
+        var nowUtc = clock.UtcNow;
+        DateTimeOffset? nextUtc = settings.Enabled
+            ? ProfileSyncSchedule.NextOccurrenceUtc(nowUtc, settings.DailyTimeUtc)
+            : null;
+
+        await using var scope = scopes.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        var builder = new SqlConnectionStringBuilder(db.Database.GetConnectionString()) { Pooling = false };
+        await using var connection = new SqlConnection(builder.ConnectionString);
+        await connection.OpenAsync(cancellationToken);
+        await AcquireAsync(connection, cancellationToken);
+
+        await using var replace = new SqlCommand("""
+            DELETE FROM [messaging].[wolverine_incoming_envelopes]
+            WHERE [message_type] = @type AND [status] = N'Scheduled' AND [execution_time] > @now
+                AND (@next IS NULL OR [execution_time] <> @next);
+            SELECT COUNT(1) FROM [messaging].[wolverine_incoming_envelopes]
+            WHERE [message_type] = @type AND [status] = N'Scheduled' AND [execution_time] = @next;
+            """, connection);
+        replace.Parameters.AddWithValue("@type", MessageType);
+        replace.Parameters.AddWithValue("@now", nowUtc);
+        replace.Parameters.AddWithValue("@next", (object?)nextUtc ?? DBNull.Value);
+        var pending = Convert.ToInt32(await replace.ExecuteScalarAsync(cancellationToken));
+
+        if (nextUtc is not { } dueAtUtc)
+        {
+            logger.LogInformation("Scheduled profile sync is disabled; no occurrence is pending.");
+            return;
+        }
+
+        if (pending == 0)
+        {
+            var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+            await bus.ScheduleAsync(new RunScheduledProfileSync(dueAtUtc), dueAtUtc);
+        }
+
+        logger.LogInformation("Next scheduled profile sync is due at {DueAtUtc:O}.", dueAtUtc);
+    }
+
+    private static async Task AcquireAsync(SqlConnection connection, CancellationToken cancellationToken)
+    {
+        await using var command = new SqlCommand("sp_getapplock", connection)
+        {
+            CommandType = System.Data.CommandType.StoredProcedure
+        };
+        command.Parameters.AddWithValue("@Resource", LockName);
+        command.Parameters.AddWithValue("@LockMode", "Exclusive");
+        command.Parameters.AddWithValue("@LockOwner", "Session");
+        command.Parameters.AddWithValue("@LockTimeout", 30_000);
+        var result = command.Parameters.Add("@Result", System.Data.SqlDbType.Int);
+        result.Direction = System.Data.ParameterDirection.ReturnValue;
+        await command.ExecuteNonQueryAsync(cancellationToken);
+        if ((int)result.Value < 0)
+            throw new TimeoutException("Could not acquire the profile sync schedule lock.");
+    }
+}
+
+public static class RunScheduledProfileSyncHandler
+{
+    [NonTransactional]
+    [MaximumAttempts(1)]
+    public static async Task Handle(RunScheduledProfileSync message, IHikCentralProfileSync sync,
+        IHikCentralProfileSyncScheduler scheduler, IOptionsMonitor<HikCentralProfileSyncScheduleOptions> options,
+        IUtcClock clock, ILogger<RunScheduledProfileSync> logger, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await RunAsync(message, sync, options.CurrentValue, clock, logger, cancellationToken);
+        }
+        catch (Exception error)
+        {
+            logger.LogError("Scheduled profile sync due at {DueAtUtc:O} failed ({ErrorType}).",
+                message.DueAtUtc, error.GetType().Name);
+        }
+
+        try
+        {
+            await scheduler.ScheduleNextAsync(cancellationToken);
+        }
+        catch (Exception error)
+        {
+            logger.LogError("Could not schedule the next profile sync after {DueAtUtc:O} ({ErrorType}).",
+                message.DueAtUtc, error.GetType().Name);
+        }
+    }
+
+    private static async Task RunAsync(RunScheduledProfileSync message, IHikCentralProfileSync sync,
+        HikCentralProfileSyncScheduleOptions settings, IUtcClock clock, ILogger logger,
+        CancellationToken cancellationToken)
+    {
+        if (!settings.Enabled)
+        {
+            logger.LogInformation("Scheduled profile sync due at {DueAtUtc:O} skipped: scheduling is disabled.",
+                message.DueAtUtc);
+            return;
+        }
+
+        var lateness = clock.UtcNow - message.DueAtUtc;
+        if (lateness > TimeSpan.FromMinutes(settings.MaxLatenessMinutes))
+        {
+            logger.LogWarning("Scheduled profile sync due at {DueAtUtc:O} skipped: handled {LatenessMinutes:F0} minutes late.",
+                message.DueAtUtc, lateness.TotalMinutes);
+            return;
+        }
+
+        var command = new SyncHikCentralProfiles(HikCentralSyncOrigin.Scheduled, null, settings.SystemActorEmail,
+            ProfileSyncSchedule.SystemOriginIp, 0, $"scheduled-profile-sync-{message.DueAtUtc:yyyyMMddTHHmmssZ}",
+            message.DueAtUtc);
+        var outcome = await sync.RunAsync(command, cancellationToken);
+        switch (outcome.ErrorCode)
+        {
+            case HikCentralProfileSyncOutcome.InProgress:
+                logger.LogInformation("Scheduled profile sync due at {DueAtUtc:O} skipped: another sync is in progress.",
+                    message.DueAtUtc);
+                break;
+            case HikCentralProfileSyncOutcome.AlreadyRecorded:
+                logger.LogInformation("Scheduled profile sync due at {DueAtUtc:O} skipped: it already ran.",
+                    message.DueAtUtc);
+                break;
+        }
+    }
+}
+
+public sealed class HikCentralProfileSyncScheduleBootstrap(
+    IHikCentralProfileSyncScheduler scheduler,
+    IOptionsMonitor<HikCentralProfileSyncScheduleOptions> options,
+    ILogger<HikCentralProfileSyncScheduleBootstrap> logger) : IHostedService, IDisposable
+{
+    private readonly SemaphoreSlim _gate = new(1, 1);
+    private IDisposable? _subscription;
+
+    public async Task StartAsync(CancellationToken cancellationToken)
+    {
+        await ScheduleAsync(cancellationToken);
+        _subscription = options.OnChange((_, _) => _ = ScheduleAsync(CancellationToken.None));
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken)
+    {
+        _subscription?.Dispose();
+        return Task.CompletedTask;
+    }
+
+    public void Dispose()
+    {
+        _subscription?.Dispose();
+        _gate.Dispose();
+    }
+
+    private async Task ScheduleAsync(CancellationToken cancellationToken)
+    {
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await scheduler.ScheduleNextAsync(cancellationToken);
+        }
+        catch (Exception error)
+        {
+            logger.LogError("Could not schedule the daily profile sync ({ErrorType}).", error.GetType().Name);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+}
