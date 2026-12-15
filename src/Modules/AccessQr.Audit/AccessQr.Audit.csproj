@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="WolverineFx.EntityFrameworkCore" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../AccessQr.SharedKernel/AccessQr.SharedKernel.csproj" />
   </ItemGroup>
 </Project>

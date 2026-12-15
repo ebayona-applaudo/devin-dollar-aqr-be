@@ -35,6 +35,8 @@ public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options)
         login.Property(r => r.Result).HasMaxLength(64);
         login.Property(r => r.UserAgent).HasMaxLength(512).HasDefaultValue("unknown");
         login.Property(r => r.KeycloakEventId).HasMaxLength(128);
+        login.Property(r => r.FailedAttempts).HasColumnName("failed_attempts");
+        login.Property(r => r.UnlockCause).HasColumnName("unlock_cause").HasMaxLength(16);
         login.HasIndex(r => new { r.SessionId, r.ClientId })
             .IsUnique()
             .HasFilter("[SessionId] IS NOT NULL");

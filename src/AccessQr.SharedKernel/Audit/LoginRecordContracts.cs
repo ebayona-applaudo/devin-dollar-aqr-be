@@ -21,6 +21,14 @@ public static class LoginResults
     public const string FailedEmptyField = "Fallido - Campo vacío";
     public const string InvalidCredentials = "Credenciales inválidas";
     public const string AccountDisabled = "Cuenta deshabilitada";
+    public const string LockoutActivated = "BLOQUEO_ACTIVADO";
+    public const string Unlocked = "DESBLOQUEO";
+}
+
+public static class LoginUnlockCauses
+{
+    public const string Expiry = "EXPIRY";
+    public const string PasswordReset = "PASSWORD_RESET";
 }
 
 public static class LoginUserAgents
@@ -48,10 +56,12 @@ public sealed record LoginRecordEntry(
     string AuthenticationMethod,
     string Company,
     DateTimeOffset OccurredAtUtc,
-    string IpAddress,
+    string? IpAddress,
     string Result,
     string UserAgent = LoginUserAgents.MissingHeader,
-    string? KeycloakEventId = null);
+    string? KeycloakEventId = null,
+    int? FailedAttempts = null,
+    string? UnlockCause = null);
 
 public sealed record LoginEventUserMatch(Guid UserId, string Company, string Email);
 

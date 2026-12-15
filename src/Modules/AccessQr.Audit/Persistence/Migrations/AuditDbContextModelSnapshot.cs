@@ -66,8 +66,11 @@ namespace AccessQr.Audit.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<int?>("FailedAttempts")
+                        .HasColumnType("int")
+                        .HasColumnName("failed_attempts");
+
                     b.Property<string>("IpAddress")
-                        .IsRequired()
                         .HasMaxLength(45)
                         .HasColumnType("nvarchar(45)");
 
@@ -96,6 +99,11 @@ namespace AccessQr.Audit.Persistence.Migrations
                     b.Property<string>("SessionId")
                         .HasMaxLength(128)
                         .HasColumnType("nvarchar(128)");
+
+                    b.Property<string>("UnlockCause")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)")
+                        .HasColumnName("unlock_cause");
 
                     b.Property<string>("UserAgent")
                         .IsRequired()
