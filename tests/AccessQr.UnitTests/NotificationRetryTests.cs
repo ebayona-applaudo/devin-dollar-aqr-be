@@ -22,14 +22,14 @@ public sealed class NotificationRetryTests
     public void Smtp_5xx_is_undeliverable_without_retry()
     {
         var rejected = SmtpNotificationSender.Rejection((SmtpStatusCode)550);
-        var decision = DeliveryDecision.For(NotificationType.RequestApproved, rejected.Result, true, 1,
+        var decision = DeliveryDecision.For(NotificationType.REQUEST_APPROVED, rejected.Result, true, 1,
             NotificationOptions.DefaultRetryDelays(), At);
 
         Assert.Equal(new DeliveryDecision(NotificationStatus.Undeliverable, null, false), decision);
     }
 
     [Theory]
-    [InlineData(NotificationType.RequestApproved, true)]
+    [InlineData(NotificationType.REQUEST_APPROVED, true)]
     [InlineData(NotificationType.DeliveryPermanentlyFailed, false)]
     [InlineData(NotificationType.EmailServiceDegraded, false)]
     public void Smtp_4xx_retries_from_each_failure_then_alerts_only_for_non_service_alerts(NotificationType type, bool alert)

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.Json;
 using AccessQr.Audit.Persistence;
 using AccessQr.CorporateDirectory;
@@ -13,6 +14,7 @@ using AccessQr.Notifications.Domain;
 using AccessQr.Notifications.Persistence;
 using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.Time;
+using DotNet.Testcontainers.Builders;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,6 +32,199 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
 {
     private const string Sender = "notifications@example.test";
     private static readonly DateTimeOffset Timestamp = new(2026, 12, 10, 3, 30, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(RequestResolutionStatus.Approved, NotificationType.REQUEST_APPROVED, "aprobada", "dc.host@dollarcity.com")]
+    [InlineData(RequestResolutionStatus.PartiallyApproved, NotificationType.REQUEST_APPROVED, "aprobada parcialmente", "dc.host@dollarcity.com")]
+    [InlineData(RequestResolutionStatus.Rejected, NotificationType.REQUEST_REJECTED, "rechazada", "ext.host@example.com")]
+    public async Task Request_resolution_sends_the_seeded_email_and_records_its_metadata(RequestResolutionStatus status,
+        NotificationType type, string outcome, string address)
+    {
+        var resolution = Resolution(status, address.Replace("@", $"+{Guid.NewGuid():N}@"));
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings(),
+            configureServices: services =>
+            {
+                if (!address.EndsWith("@dollarcity.com", StringComparison.OrdinalIgnoreCase))
+                    return;
+
+                var recipient = resolution.Requester.Email;
+                services.AddSingleton<ICorporateDirectory>(provider =>
+                {
+                    var directory = provider.GetRequiredService<FakeCorporateDirectory>();
+                    var user = directory.Users.Single(item => item.Mail == address);
+                    return new FakeCorporateDirectory([user with { Mail = recipient, UserPrincipalName = recipient }]);
+                });
+            });
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+        var command = new QueueTestRequestResolution(resolution);
+        var queued = Assert.IsType<NotificationResult>(await bus.InvokeAsync<NotificationResult>(command));
+        var differentOutcome = status == RequestResolutionStatus.Rejected
+            ? RequestResolutionStatus.Approved : RequestResolutionStatus.Rejected;
+        var duplicate = await bus.InvokeAsync<NotificationResult>(new QueueTestRequestResolution(
+            resolution with { Status = differentOutcome }));
+        Assert.Equal(queued.Id, duplicate.Id);
+
+        await WaitUntilAsync(async () => await ReadStatusAsync(db, queued.Id) == NotificationStatus.Sent);
+        var received = await AssertMailAsync(resolution.Requester.Email, $"Solicitud SOL-2026-001 {outcome}");
+        var html = received.GetProperty("HTML").GetString()!;
+        var decodedHtml = WebUtility.HtmlDecode(html);
+        Assert.Contains("Hola Ana:", html);
+        Assert.Contains("<li>Visitante Uno</li><li>Visitante Dos</li>", html);
+        Assert.Contains("Equipo AccessQR", html);
+        Assert.Contains("Este es un correo automático de AccessQR. Por favor, no respondas a este mensaje.", html);
+        if (status == RequestResolutionStatus.Rejected)
+        {
+            Assert.Contains("Recepción: Visita no agendada, Documentación incompleta", decodedHtml);
+            Assert.Contains("Sala: Fuera de horario autorizado", html);
+            Assert.Contains("Comentario del aprobador: &lt;b&gt;Revisar &amp; avisar&lt;/b&gt;</li>", html);
+            Assert.Equal(1, html.Split("Comentario del aprobador:").Length - 1);
+            Assert.DoesNotContain("<b>Revisar", html);
+            Assert.DoesNotContain("Nivel principal", decodedHtml);
+            Assert.Contains("puedes crear una nueva solicitud desde \"Nueva Visita\"", html);
+            Assert.Contains("href=\"https://web.example.test/\"", html);
+            Assert.Contains(">https://web.example.test/</p>", html);
+        }
+        else
+        {
+            Assert.Contains($"fue {outcome}", html);
+            Assert.Contains("desde 15/12/2026 09:00 hasta 15/12/2026 14:00", html);
+            Assert.Contains("<li>Nivel principal: Entrada, Estacionamiento</li><li>Nivel sin áreas</li>", decodedHtml);
+            Assert.DoesNotContain("Visita no agendada", html);
+            Assert.DoesNotContain("Recepción", decodedHtml);
+            Assert.Contains("\"Mis solicitudes\" → \"Ver QR\" → \"Enviar\"", html);
+            Assert.Contains("href=\"https://web.example.test/solicitudes\"", html);
+            Assert.Contains(">https://web.example.test/solicitudes</p>", html);
+        }
+
+        var notification = await db.Notifications.SingleAsync();
+        Assert.Equal(type, notification.Type);
+        Assert.Equal(resolution.Requester.Email, notification.Recipient);
+        Assert.Equal(resolution.Requester.UserId, notification.RequesterUserId);
+        Assert.Equal(resolution.RequestId, notification.ResolvedRequestId);
+        Assert.Equal(resolution.RequestNumber, notification.Trigger);
+        Assert.Equal("approver", notification.Actor);
+        var attempt = await db.Attempts.SingleAsync();
+        Assert.Equal(1, attempt.TemplateVersion);
+        Assert.Equal(resolution.RequestNumber, attempt.Trigger);
+        Assert.Equal(type, attempt.Type);
+        Assert.Equal(resolution.Requester.Email, attempt.Recipient);
+        var template = await db.Templates.SingleAsync(item => item.Id == notification.TemplateId);
+        Assert.Equal("Equipo AccessQR", template.Author);
+        var audit = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().Set<AuditRecord>()
+            .Where(item => item.EntityId == queued.Id.ToString()).OrderBy(item => item.OccurredAtUtc).ToListAsync();
+        Assert.Equal(["NOTIFICATION_ENQUEUED", "NOTIFICATION_SENT"], audit.Select(item => item.Action));
+        foreach (var entry in audit)
+        {
+            using var document = JsonDocument.Parse(entry.AfterJson!);
+            var data = document.RootElement;
+            Assert.Equal(type.ToString(), data.GetProperty("Type").GetString());
+            Assert.Equal(resolution.RequestNumber, data.GetProperty("Trigger").GetString());
+            Assert.Equal(resolution.Requester.UserId, data.GetProperty("RequesterUserId").GetGuid());
+            Assert.Equal(1, data.GetProperty("TemplateVersion").GetInt32());
+        }
+        output.WriteLine($"Mailpit: {received.GetProperty("Subject")}; sender={Sender}; recipient={resolution.Requester.Email}; one email");
+        output.WriteLine($"SQL Server: {type}; status={notification.Status}; template v{attempt.TemplateVersion}; audit={string.Join(", ", audit.Select(item => item.Action))}");
+        output.WriteLine($"MAILPIT_HTML[{status}] {Convert.ToBase64String(Encoding.UTF8.GetBytes(html))}");
+    }
+
+    [Fact]
+    public async Task Request_resolution_is_queued_once_even_when_producers_race()
+    {
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings());
+        await using var scope = app.Services.CreateAsyncScope();
+        await using var otherScope = app.Services.CreateAsyncScope();
+        var first = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+        var second = otherScope.ServiceProvider.GetRequiredService<IMessageBus>();
+        var resolution = Resolution(RequestResolutionStatus.Approved);
+        var results = await Task.WhenAll(
+            first.InvokeAsync<NotificationResult>(new QueueTestRequestResolution(resolution)),
+            second.InvokeAsync<NotificationResult>(new QueueTestRequestResolution(resolution)));
+        Assert.Equal(results[0].Id, results[1].Id);
+        var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        Assert.Equal(1, await db.Notifications.CountAsync());
+        await AssertMailAsync(resolution.Requester.Email, "Solicitud SOL-2026-001 aprobada");
+    }
+
+    [Theory]
+    [InlineData(RequestResolutionStatus.Pending)]
+    [InlineData(RequestResolutionStatus.NoApprovalRequired)]
+    [InlineData(RequestResolutionStatus.NoDecisionTaken)]
+    [InlineData(RequestResolutionStatus.Cancelled)]
+    public async Task Non_delivery_statuses_are_refused_before_queueing(RequestResolutionStatus status)
+    {
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings());
+        await using var scope = app.Services.CreateAsyncScope();
+        var resolution = Resolution(status);
+        var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+        await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
+            bus.InvokeAsync<NotificationResult>(new QueueTestRequestResolution(resolution)));
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<NotificationsDbContext>().Notifications.ToListAsync());
+        Assert.Empty(await FindMailAsync(resolution.Requester.Email));
+    }
+
+    [Fact]
+    public async Task Request_resolution_rollback_leaves_no_notification_and_does_not_consume_the_deduplication_key()
+    {
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings());
+        await using var scope = app.Services.CreateAsyncScope();
+        var resolution = Resolution(RequestResolutionStatus.Approved);
+        var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+        var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await Assert.ThrowsAsync<InvalidOperationException>(() =>
+            bus.InvokeAsync<NotificationResult>(new QueueTestRequestResolution(resolution, RollBack: true)));
+        Assert.Empty(await db.Notifications.ToListAsync());
+        Assert.Empty(await db.Attempts.ToListAsync());
+        Assert.Empty(await db.Set<AuditRecord>().Where(item => item.EntityType == "NOTIFICATION").ToListAsync());
+        Assert.Empty(await scope.ServiceProvider.GetRequiredService<SampleDbContext>().Entities.ToListAsync());
+        Assert.Empty(await FindMailAsync(resolution.Requester.Email));
+        Assert.NotNull(await bus.InvokeAsync<NotificationResult>(new QueueTestRequestResolution(resolution)));
+        await AssertMailAsync(resolution.Requester.Email, "Solicitud SOL-2026-001 aprobada");
+    }
+
+    [Theory]
+    [InlineData(RequestResolutionStatus.Approved, NotificationType.REQUEST_APPROVED)]
+    [InlineData(RequestResolutionStatus.Rejected, NotificationType.REQUEST_REJECTED)]
+    public async Task Each_request_email_can_be_disabled(RequestResolutionStatus status, NotificationType type)
+    {
+        var settings = Settings();
+        settings[$"Email:EnabledTypes:{type}"] = "false";
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: settings);
+        await using var scope = app.Services.CreateAsyncScope();
+        var resolution = Resolution(status);
+        var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+        var queued = Assert.IsType<NotificationResult>(await bus.InvokeAsync<NotificationResult>(
+            new QueueTestRequestResolution(resolution)));
+        Assert.Equal(NotificationStatus.Suppressed, queued.Status);
+        Assert.Empty(await FindMailAsync(resolution.Requester.Email));
+    }
+
+    [Fact]
+    public async Task Request_resolution_remains_committed_after_the_mail_server_rejects_it()
+    {
+        await using var rejectingMailpit = new ContainerBuilder("axllent/mailpit:v1.27")
+            .WithCommand("--chaos-triggers", "recipient:550:100")
+            .WithPortBinding(1025, assignRandomHostPort: true)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("starting on .*:1025"))
+            .Build();
+        await rejectingMailpit.StartAsync();
+        var settings = Settings();
+        settings["Smtp:Host"] = rejectingMailpit.Hostname;
+        settings["Smtp:Port"] = rejectingMailpit.GetMappedPublicPort(1025).ToString();
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: settings);
+        await using var scope = app.Services.CreateAsyncScope();
+        var resolution = Resolution(RequestResolutionStatus.Rejected);
+        var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+        var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        var queued = Assert.IsType<NotificationResult>(await bus.InvokeAsync<NotificationResult>(
+            new QueueTestRequestResolution(resolution)));
+        await WaitUntilAsync(async () => await ReadStatusAsync(db, queued.Id) == NotificationStatus.Undeliverable);
+        Assert.Equal("SMTP_REJECTED", (await db.Attempts.SingleAsync()).Error);
+        Assert.Equal("Rejected", (await scope.ServiceProvider.GetRequiredService<SampleDbContext>().Entities.SingleAsync()).Name);
+        Assert.Equal(["NOTIFICATION_ENQUEUED", "NOTIFICATION_FAILED"], await ReadAuditAsync(scope.ServiceProvider, queued.Id));
+        output.WriteLine("Mailpit: SMTP 550; SQL Server: Rejected decision committed; notification recorded SMTP_REJECTED.");
+    }
 
     [Fact]
     public async Task Business_commit_sends_the_rendered_version_and_records_one_attempt_even_when_dispatched_again()
@@ -124,7 +319,7 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
         NotificationStatus status, string reason, string action)
     {
         var settings = Settings();
-        settings["Email:EnabledTypes:RequestApproved"] = enabled.ToString();
+        settings["Email:EnabledTypes:QrGenerationFailed"] = enabled.ToString();
         await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: settings);
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
@@ -615,13 +810,26 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
 
     private static string NewAddress() => $"{Guid.NewGuid():N}@example.test";
 
-    private static NotificationRequest Request(NotificationType type = NotificationType.RequestApproved, int? offset = null) =>
+    private static RequestResolution Resolution(RequestResolutionStatus status, string? address = null) =>
+        new(Guid.CreateVersion7(), "SOL-2026-001", status,
+            new RequestResolutionRequester(Guid.CreateVersion7(), address ?? NewAddress(), "Ana", "Pérez"),
+            ["Visitante Uno", "Visitante Dos"],
+            new DateTimeOffset(2026, 12, 15, 15, 0, 0, TimeSpan.Zero),
+            new DateTimeOffset(2026, 12, 15, 20, 0, 0, TimeSpan.Zero),
+            status == RequestResolutionStatus.Rejected ? [] :
+                [new("Nivel principal", ["Entrada", "Estacionamiento"]), new("Nivel sin áreas", [])],
+            status == RequestResolutionStatus.Approved ? [] :
+                [new("Recepción", ["Visita no agendada", "Documentación incompleta"], "<b>Revisar & avisar</b>"),
+                    new("Sala", ["Fuera de horario autorizado"], null)],
+            -6);
+
+    private static NotificationRequest Request(NotificationType type = NotificationType.QrGenerationFailed, int? offset = null) =>
         new(type, NotificationRecipient.Email(NewAddress()), JsonSerializer.SerializeToElement(new
         {
             name = "Ana", date = Timestamp, activationLink = "https://web.example.test/activate?token=not-for-history"
         }), new NotificationTrigger("operator", "test-event", "notification-test"), offset);
 
-    private static async Task SeedTemplateAsync(NotificationsDbContext db, NotificationType type = NotificationType.RequestApproved,
+    private static async Task SeedTemplateAsync(NotificationsDbContext db, NotificationType type = NotificationType.QrGenerationFailed,
         int version = 1)
     {
         db.Templates.Add(new NotificationTemplate(type, version, $"Visita v{version} para {{{{name}}}}",
