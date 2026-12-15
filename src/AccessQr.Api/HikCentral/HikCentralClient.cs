@@ -3,13 +3,14 @@ using System.Net;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AccessQr.Api.Configuration;
+using AccessQr.Catalogs.Commands;
 using AccessQr.SharedKernel.HikCentral;
 using Microsoft.Extensions.Options;
 
 namespace AccessQr.Api.HikCentral;
 
 internal sealed class HikCentralClient(HttpClient http, IOptions<HikCentralOptions> options, TimeProvider clock,
-    ILogger<HikCentralClient> logger) : IHikCentralClient
+    ILogger<HikCentralClient> logger, IOptions<HikCentralProfileSyncOptions>? profileSync = null) : IHikCentralClient
 {
     internal const int MaximumResponseBytes = 4 * 1024 * 1024;
     private const string Json = "application/json";
@@ -69,7 +70,8 @@ internal sealed class HikCentralClient(HttpClient http, IOptions<HikCentralOptio
         bool retryConnectionFailures = false, CancellationToken cancellationToken = default) =>
         SendAsync<HikCentralPage<AccessLevel>>("/artemis/api/acs/v1/privilege/group", request,
             retryConnectionFailures, cancellationToken,
-            page => page.List is not null && page.List.All(level => level is not null && Present(level.PrivilegeGroupId)));
+            page => page.List is not null && page.List.All(level => level is not null && Present(level.PrivilegeGroupId)),
+            profileSync?.Value.MaxResponseBytes ?? HikCentralProfileSyncOptions.DefaultMaxResponseBytes);
 
     public Task<HikCentralResult<HikCentralVersion>> GetVersionAsync(
         bool retryConnectionFailures = false, CancellationToken cancellationToken = default) =>
@@ -77,13 +79,13 @@ internal sealed class HikCentralClient(HttpClient http, IOptions<HikCentralOptio
             data => Present(data.SoftVersion));
 
     private async Task<HikCentralResult<T>> SendAsync<T>(string path, object? body, bool retry, CancellationToken token,
-        Func<T, bool>? isValid = null)
+        Func<T, bool>? isValid = null, int maxResponseBytes = MaximumResponseBytes)
     {
         var payload = body is null ? [] : JsonSerializer.SerializeToUtf8Bytes(body, WireJson);
         for (var attempt = 0; ; attempt++)
         {
             token.ThrowIfCancellationRequested();
-            var result = await SendOnceAsync(path, payload, isValid, token);
+            var result = await SendOnceAsync(path, payload, isValid, maxResponseBytes, token);
             if (result is not HikCentralResult<T>.Failure failure)
                 return result;
 
@@ -98,7 +100,7 @@ internal sealed class HikCentralClient(HttpClient http, IOptions<HikCentralOptio
     }
 
     private async Task<HikCentralResult<T>> SendOnceAsync<T>(string path, byte[] payload, Func<T, bool>? isValid,
-        CancellationToken token)
+        int maxResponseBytes, CancellationToken token)
     {
         if (_settings.BaseUrl is not { IsAbsoluteUri: true, Scheme: "https", UserInfo.Length: 0 } url
             || !Present(_settings.AppKey) || !Present(_settings.AppSecret))
@@ -137,7 +139,7 @@ internal sealed class HikCentralClient(HttpClient http, IOptions<HikCentralOptio
             if (!response.IsSuccessStatusCode)
                 return HttpFailure<T>(response.StatusCode, HikCentralFailureKind.Unexpected);
 
-            await response.Content.LoadIntoBufferAsync(MaximumResponseBytes, deadline.Token);
+            await response.Content.LoadIntoBufferAsync(maxResponseBytes, deadline.Token);
             await using var stream = await response.Content.ReadAsStreamAsync(deadline.Token);
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: deadline.Token);
             var root = document.RootElement;

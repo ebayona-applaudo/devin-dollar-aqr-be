@@ -91,6 +91,7 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
             .WithEnvironment("ACCESSQR_SSO_SESSION_IDLE_SECONDS", "1800")
             .WithEnvironment("ACCESSQR_BACKOFFICE_URL", RedirectUri.TrimEnd('/'))
             .WithEnvironment("ACCESSQR_WEBAPP_URL", "http://localhost:5174")
+            .WithEnvironment("ACCESSQR_PASSWORD_RESET_API_URL", "http://localhost:5100")
             .WithEnvironment("ACCESSQR_MICROSOFT_BROWSER_URL", BaseUrl.ToString().TrimEnd('/'))
             .WithEnvironment("ACCESSQR_MICROSOFT_BACKCHANNEL_URL", "http://localhost:8080")
             .WithEnvironment("ACCESSQR_MICROSOFT_CLIENT_SECRET", RandomNumberGenerator.GetHexString(32))

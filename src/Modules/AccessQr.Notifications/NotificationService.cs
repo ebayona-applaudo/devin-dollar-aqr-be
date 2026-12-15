@@ -69,7 +69,7 @@ public sealed class NotificationService(NotificationsContextFactory contexts, No
         return queued.Single();
     }
 
-    private async Task<IReadOnlyList<NotificationResult>> EnqueueCoreAsync(ModuleDbContext producer, IMessageContext messages,
+    private async Task<IReadOnlyList<NotificationResult>> EnqueueCoreAsync(ModuleDbContext producer, IMessageBus messages,
         NotificationRequest request, CancellationToken cancellationToken, Guid? resolvedRequestId = null,
         Guid? requesterUserId = null)
     {
@@ -78,7 +78,7 @@ public sealed class NotificationService(NotificationsContextFactory contexts, No
         return await queue.EnqueueAsync(db, producer, messages, request, cancellationToken, resolvedRequestId, requesterUserId);
     }
 
-    public Task<PasswordEmailQueueResult> EnqueuePasswordResetAsync(ModuleDbContext producer, IMessageContext messages,
+    public Task<PasswordEmailQueueResult> EnqueuePasswordResetAsync(ModuleDbContext producer, IMessageBus messages,
         PasswordEmailRecipient recipient, string resetLink, DateTimeOffset expiresAtUtc, NotificationTrigger trigger,
         int offsetHours, CancellationToken cancellationToken = default)
     {
@@ -97,7 +97,7 @@ public sealed class NotificationService(NotificationsContextFactory contexts, No
         return EnqueuePasswordEmailAsync(producer, messages, request, $"{recipient.UserId:N}:{linkHash}", cancellationToken);
     }
 
-    public Task<PasswordEmailQueueResult> EnqueuePasswordChangedAsync(ModuleDbContext producer, IMessageContext messages,
+    public Task<PasswordEmailQueueResult> EnqueuePasswordChangedAsync(ModuleDbContext producer, IMessageBus messages,
         PasswordEmailRecipient recipient, DateTimeOffset changedAtUtc, NotificationTrigger trigger,
         int? offsetHours = null, CancellationToken cancellationToken = default)
     {
@@ -114,7 +114,7 @@ public sealed class NotificationService(NotificationsContextFactory contexts, No
             FormattableString.Invariant($"{recipient.UserId:N}:{changedAtUtc.UtcTicks}"), cancellationToken);
     }
 
-    private async Task<PasswordEmailQueueResult> EnqueuePasswordEmailAsync(ModuleDbContext producer, IMessageContext messages,
+    private async Task<PasswordEmailQueueResult> EnqueuePasswordEmailAsync(ModuleDbContext producer, IMessageBus messages,
         NotificationRequest request, string key, CancellationToken cancellationToken)
     {
         var results = await EnqueueCoreAsync(producer, messages,

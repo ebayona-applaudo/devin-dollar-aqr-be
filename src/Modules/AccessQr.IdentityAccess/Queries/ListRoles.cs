@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using AccessQr.IdentityAccess.Domain;
 using AccessQr.IdentityAccess.Persistence;
 using AccessQr.SharedKernel.Persistence;
@@ -29,6 +30,9 @@ public sealed record RoleListResult(RoleListCounters Counters, Pagination Pagina
 
 public static class ListRolesHandler
 {
+    private const string DefaultSort = "createdAt";
+    private const bool DefaultDescending = true;
+    private static readonly Expression<Func<RoleListItem, Guid>> Id = row => row.Id;
     private static readonly Dictionary<string, Func<IQueryable<RoleListItem>, bool, IOrderedQueryable<RoleListItem>>> Sorts =
         new(StringComparer.OrdinalIgnoreCase)
         {
@@ -51,6 +55,18 @@ public static class ListRolesHandler
                 group.Count(role => role.ArchivedAt == null && role.Status == RoleStatus.Inactive),
                 group.Count(role => role.ArchivedAt != null)))
             .SingleOrDefaultAsync(cancellationToken) ?? new RoleListCounters(0, 0, 0);
+        var (pagination, items) = await ListQuery.ReadAsync(FilterRows(request, db), request.Page, Sorts,
+            DefaultSort, DefaultDescending, Id, cancellationToken);
+
+        return new RoleListResult(counters, pagination, items);
+    }
+
+    internal static IOrderedQueryable<RoleListItem> OrderedRows(ListRoles request, IdentityAccessDbContext db) =>
+        ListQuery.Order(FilterRows(request, db), request.Page, Sorts, DefaultSort, DefaultDescending, Id);
+
+    private static IQueryable<RoleListItem> FilterRows(ListRoles request, IdentityAccessDbContext db)
+    {
+        var roles = db.BackofficeRoles.AsNoTracking();
         roles = request.Tab switch
         {
             "ARCHIVED" => roles.Where(role => role.ArchivedAt != null),
@@ -59,7 +75,7 @@ public static class ListRolesHandler
         };
 
         var activeUsers = db.Users.Where(user => user.Status == UserStatus.Active);
-        var rows = roles.Select(role => new RoleListItem
+        return roles.Select(role => new RoleListItem
             {
                 Id = role.Id,
                 Name = role.Name,
@@ -75,9 +91,5 @@ public static class ListRolesHandler
             .WhereRange(row => row.ActiveUserCount, request.MinActiveUserCount, request.MaxActiveUserCount)
             .WhereRange(row => row.CreatedAt, request.CreatedFrom, request.CreatedTo)
             .WhereRange(row => row.UpdatedAt, request.UpdatedFrom, request.UpdatedTo);
-        var (pagination, items) = await ListQuery.ReadAsync(rows, request.Page, Sorts, "createdAt", true,
-            row => row.Id, cancellationToken);
-
-        return new RoleListResult(counters, pagination, items);
     }
 }

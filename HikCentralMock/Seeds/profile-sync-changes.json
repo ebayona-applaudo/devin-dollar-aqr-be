@@ -1,0 +1,10 @@
+[
+  { "id": 1, "type": 2, "name": "Pluma", "description": "Acceso vehicular general", "isDefault": 0 },
+  { "id": 2, "type": 2, "name": "Molinete", "description": "Acceso peatonal general", "isDefault": 0 },
+  { "id": 3, "type": 2, "name": "Visitantes_SalaReuniones", "description": "", "isDefault": 0 },
+  { "id": 4, "type": 2, "name": "Visitantes_Showroom_Nuevo", "description": "", "isDefault": 0,
+    "timeSchedule": { "indexCode": "1", "name": "   " } },
+  { "id": 6, "type": 1, "name": "Control de acceso", "description": "", "isDefault": 0 },
+  { "id": 7, "type": 2, "name": "Visitantes_Bodega", "description": "", "isDefault": 0,
+    "timeSchedule": { "indexCode": "1", "name": " 24/7 " } }
+]
