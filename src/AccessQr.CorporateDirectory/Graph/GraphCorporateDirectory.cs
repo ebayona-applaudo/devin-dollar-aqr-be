@@ -17,7 +17,8 @@ public sealed partial class GraphCorporateDirectory(
 {
     private const string UsersUrl = "https://graph.microsoft.com/v1.0/users";
     private const string Select = "id,displayName,givenName,surname,mail,userPrincipalName,department,accountEnabled";
-    private const int EmailsPerRequest = 10;
+    private const int BatchFilterExpressionLimit = 15;
+    private const int EmailsPerRequest = BatchFilterExpressionLimit / 2;
     private static readonly TimeSpan TokenRefreshMargin = TimeSpan.FromMinutes(1);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 

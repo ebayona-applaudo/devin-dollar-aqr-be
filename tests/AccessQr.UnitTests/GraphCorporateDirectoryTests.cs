@@ -130,6 +130,19 @@ public sealed class GraphCorporateDirectoryTests
         Assert.Contains(" or userPrincipalName in ('user1@dollarcity.com',", filters[0]);
     }
 
+    [Fact]
+    public async Task Batch_lookup_keeps_twenty_addresses_within_the_filter_expression_limit()
+    {
+        var emails = Enumerable.Range(1, 20).Select(number => $"user{number}@dollarcity.com").ToArray();
+        using var directory = Create(_ => Users());
+
+        Assert.IsType<DirectoryBatchLookupResult.Found>(await directory.FindByEmailsAsync(emails));
+
+        var comparisons = _requests.Where(request => request.RequestUri!.Host == "graph.microsoft.com")
+            .Select(request => Query(request)["$filter"].Count(character => character == '\'') / 2);
+        Assert.Equal(new[] { 14, 14, 12 }, comparisons);
+    }
+
     public static TheoryData<string> UnreachableFailures => ["users-503", "token-503", "refused"];
 
     [Theory]
