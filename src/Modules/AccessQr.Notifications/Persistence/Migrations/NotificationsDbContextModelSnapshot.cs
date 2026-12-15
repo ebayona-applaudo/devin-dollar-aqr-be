@@ -43,8 +43,8 @@ namespace AccessQr.Notifications.Persistence.Migrations
                         .HasColumnType("datetimeoffset");
 
                     b.Property<string>("IdempotencyKey")
-                        .HasMaxLength(97)
-                        .HasColumnType("nvarchar(97)");
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
 
                     b.Property<string>("IpAddress")
                         .HasMaxLength(45)
@@ -87,11 +87,11 @@ namespace AccessQr.Notifications.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("TemplateId");
-
-                    b.HasIndex("Type", "IdempotencyKey")
+                    b.HasIndex("IdempotencyKey")
                         .IsUnique()
                         .HasFilter("[IdempotencyKey] IS NOT NULL");
+
+                    b.HasIndex("TemplateId");
 
                     b.ToTable("Notifications", "notifications");
                 });

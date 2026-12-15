@@ -29,7 +29,6 @@ public sealed class Notification : Entity
     public Guid? TemplateId { get; private set; }
     public string? Recipient { get; private set; }
     internal string? ProtectedData { get; private set; }
-    internal string? IdempotencyKey { get; private set; }
     public int OffsetHours { get; private set; }
     public string Actor { get; private set; } = "";
     public string Trigger { get; private set; } = "";
@@ -39,6 +38,7 @@ public sealed class Notification : Entity
     public DateTimeOffset? SendingStartedAt { get; private set; }
     public NotificationStatus Status { get; private set; }
     public string? Reason { get; private set; }
+    public string? IdempotencyKey { get; private set; }
 
     internal void Finish(NotificationStatus status, string? reason)
     {

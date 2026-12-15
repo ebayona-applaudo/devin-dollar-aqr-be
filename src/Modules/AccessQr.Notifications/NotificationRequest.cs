@@ -6,7 +6,7 @@ namespace AccessQr.Notifications;
 public sealed record NotificationTrigger(string Actor, string Event, string CorrelationId, string? IpAddress = null);
 
 public sealed record NotificationRequest(NotificationType Type, NotificationRecipient Recipient, JsonElement Data,
-    NotificationTrigger Trigger, int? OffsetHours = null);
+    NotificationTrigger Trigger, int? OffsetHours = null, string? IdempotencyKey = null);
 
 public sealed class NotificationRecipient
 {

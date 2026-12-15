@@ -20,6 +20,7 @@ public static class NotificationRegistration
         services.AddSingleton<NotificationsContextFactory>();
         services.AddScoped<NotificationDelivery>();
         services.AddScoped<NotificationService>();
+        services.AddScoped<InvitationNotifications>();
         return services;
     }
 }

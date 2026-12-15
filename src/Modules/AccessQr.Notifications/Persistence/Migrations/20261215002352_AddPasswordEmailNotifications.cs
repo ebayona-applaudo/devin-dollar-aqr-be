@@ -35,22 +35,6 @@ namespace AccessQr.Notifications.Persistence.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
-            migrationBuilder.AddColumn<string>(
-                name: "IdempotencyKey",
-                schema: "notifications",
-                table: "Notifications",
-                type: "nvarchar(97)",
-                maxLength: 97,
-                nullable: true);
-
-            migrationBuilder.CreateIndex(
-                name: "IX_Notifications_Type_IdempotencyKey",
-                schema: "notifications",
-                table: "Notifications",
-                columns: new[] { "Type", "IdempotencyKey" },
-                unique: true,
-                filter: "[IdempotencyKey] IS NOT NULL");
-
             migrationBuilder.InsertData(
                 schema: "notifications",
                 table: "Templates",
@@ -88,16 +72,6 @@ namespace AccessQr.Notifications.Persistence.Migrations
         {
             migrationBuilder.DeleteData(schema: "notifications", table: "Templates",
                 keyColumn: "Id", keyValues: new object[] { ResetTemplateId, ChangedTemplateId });
-
-            migrationBuilder.DropIndex(
-                name: "IX_Notifications_Type_IdempotencyKey",
-                schema: "notifications",
-                table: "Notifications");
-
-            migrationBuilder.DropColumn(
-                name: "IdempotencyKey",
-                schema: "notifications",
-                table: "Notifications");
         }
     }
 }
