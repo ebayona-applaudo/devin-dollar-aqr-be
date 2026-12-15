@@ -192,6 +192,14 @@ public static class Infrastructure
             .Validate(options => options.AccessLevelType == 2,
                 "Only visitor access levels (type 2) can be synchronized.")
             .ValidateOnStart();
+        builder.Services.AddOptions<HikCentralProfileSyncScheduleOptions>()
+            .BindConfiguration(HikCentralProfileSyncScheduleOptions.Section)
+            .Validate(options => !string.IsNullOrWhiteSpace(options.SystemActorEmail)
+                && options.SystemActorEmail.Length <= 256 && options.MaxLatenessMinutes >= 0,
+                "Scheduled profile sync needs a system actor email of at most 256 characters and a non-negative lateness.")
+            .ValidateOnStart();
+        builder.Services.AddScoped<IHikCentralProfileSync, HikCentralProfileSync>();
+        builder.Services.AddSingleton<IHikCentralProfileSyncScheduler, HikCentralProfileSyncScheduler>();
         builder.Services.AddScoped<GetActiveRejectionReasons>();
         builder.Services.AddScoped<SaveVisitFormConfiguration>();
         builder.Services.AddScoped<ChangeBuildingStatus>();

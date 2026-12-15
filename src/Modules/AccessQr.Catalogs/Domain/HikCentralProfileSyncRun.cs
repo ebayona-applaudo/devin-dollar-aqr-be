@@ -19,6 +19,7 @@ public sealed class HikCentralProfileSyncRun : Entity
     public required DateTimeOffset StartedAt { get; init; }
     public required DateTimeOffset EndedAt { get; init; }
     public required HikCentralSyncOrigin Origin { get; init; }
+    public DateTimeOffset? ScheduledFor { get; init; }
     public Guid? ActorUserId { get; init; }
     public required string ActorEmail { get; init; }
     public string? OriginIp { get; init; }
