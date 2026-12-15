@@ -52,7 +52,7 @@ public sealed record KeycloakAdminEvent(
 public interface IKeycloakEventsClient
 {
     Task<IReadOnlyList<KeycloakAdminEvent>> GetEventsAsync(
-        string clientId,
+        string? clientId,
         IReadOnlyCollection<string> eventTypes,
         long sinceTimeMs,
         CancellationToken cancellationToken = default);
@@ -67,7 +67,7 @@ public sealed class KeycloakEventsClient(
     private const int PageSize = 100;
 
     public async Task<IReadOnlyList<KeycloakAdminEvent>> GetEventsAsync(
-        string clientId,
+        string? clientId,
         IReadOnlyCollection<string> eventTypes,
         long sinceTimeMs,
         CancellationToken cancellationToken = default)
@@ -87,10 +87,11 @@ public sealed class KeycloakEventsClient(
         {
             var queryParts = new List<string>
             {
-                $"client={Uri.EscapeDataString(clientId)}",
                 $"first={first}",
                 $"max={PageSize}"
             };
+            if (clientId is not null)
+                queryParts.Add($"client={Uri.EscapeDataString(clientId)}");
             foreach (var type in eventTypes)
                 queryParts.Add($"type={Uri.EscapeDataString(type)}");
             if (dateFrom is not null)
@@ -306,11 +307,12 @@ public static class SyncKeycloakLoginEventsHandler
                 var retentionCutoffUtc = clock.UtcNow - retention;
 
                 var events = await keycloakEvents.GetEventsAsync(
-                    settings.TargetClientId,
+                    null,
                     KeycloakLoginEventMapper.TrackedEventTypes,
                     querySinceTimeMs,
                     cancellationToken);
-                var recentUsers = events.Where(ev => ev.Time >= replaySinceTimeMs && IsCountedFailure(ev))
+                var recentUsers = events.Where(ev => ev.ClientId == settings.TargetClientId
+                        && ev.Time >= replaySinceTimeMs && IsCountedFailure(ev))
                     .Select(ev => ev.UserId!).ToHashSet(StringComparer.Ordinal);
                 var userMatches = new Dictionary<string, LoginEventUserMatch>(StringComparer.Ordinal);
                 var keycloakEmails = new Dictionary<string, string?>(StringComparer.Ordinal);
@@ -318,6 +320,9 @@ public static class SyncKeycloakLoginEventsHandler
                 long maxTimeMs = sinceTimeMs;
                 foreach (var ev in events)
                 {
+                    if (ev.Type != "LOGIN" && ev.ClientId != settings.TargetClientId)
+                        continue;
+
                     if (ev.Time > maxTimeMs)
                         maxTimeMs = ev.Time;
 

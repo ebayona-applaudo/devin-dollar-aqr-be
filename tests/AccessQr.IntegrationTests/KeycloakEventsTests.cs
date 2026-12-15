@@ -332,6 +332,61 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures, ITestOutputHel
             "invalid_user_credentials", new Dictionary<string, string> { ["username"] = email });
     }
 
+    [Fact]
+    public async Task A_backoffice_login_resets_the_webapp_failure_count()
+    {
+        const string email = "ext.host@example.com";
+        using var admin = await Keycloak.CreateAdminClientAsync();
+        var userId = await FindKeycloakUserIdAsync(admin, email);
+        var statePath = $"accessqr/attack-detection/brute-force/users/{userId}";
+        using var cleared = await admin.DeleteAsync(statePath);
+        cleared.EnsureSuccessStatusCode();
+        var realm = await admin.GetFromJsonAsync<JsonElement>("accessqr");
+        await SetLockoutTestRealmAsync(admin, realm, otpCodeReusable: true);
+        try
+        {
+            await using var app = await StartBackendAsync(fixtures.NewDatabase());
+            var startedAt = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            Assert.NotNull((await Keycloak.SignInAsync(email, Keycloak.ExtHostPassword, Keycloak.ExtHostOtpSecret,
+                clientId: KeycloakFixture.BackofficeClient)).AccessToken);
+            for (var attempt = 0; attempt < 4; attempt++)
+                await FailWebAppSignIn();
+            await InvokeSyncAsync(app);
+
+            Assert.NotNull((await Keycloak.SignInAsync(email, Keycloak.ExtHostPassword, Keycloak.ExtHostOtpSecret,
+                clientId: KeycloakFixture.BackofficeClient)).AccessToken);
+            for (var attempt = 0; attempt < 4; attempt++)
+                await FailWebAppSignIn();
+
+            var state = await admin.GetFromJsonAsync<JsonElement>(statePath);
+            Assert.False(state.GetProperty("disabled").GetBoolean());
+            Assert.Equal(4, state.GetProperty("numFailures").GetInt32());
+            await InvokeSyncAsync(app);
+
+            await using var scope = app.Services.CreateAsyncScope();
+            var locks = scope.ServiceProvider.GetRequiredService<AuditDbContext>().LoginRecords.AsNoTracking()
+                .Where(record => record.Email == email && record.OccurredAtUtc >= startedAt
+                    && record.Result == LoginResults.LockoutActivated);
+            Assert.False(await locks.AnyAsync());
+            for (var attempt = 0; attempt < 3; attempt++)
+                await FailWebAppSignIn();
+            state = await admin.GetFromJsonAsync<JsonElement>(statePath);
+            Assert.True(state.GetProperty("disabled").GetBoolean());
+            await InvokeSyncAsync(app);
+            Assert.Equal(7, (await locks.SingleAsync()).FailedAttempts);
+        }
+        finally
+        {
+            await SetLockoutTestRealmAsync(admin, realm);
+            using var reset = await admin.DeleteAsync(statePath);
+            reset.EnsureSuccessStatusCode();
+        }
+
+        async Task FailWebAppSignIn() =>
+            Assert.Null((await Keycloak.SignInAsync(email, "WrongPassword99!", otpSecret: null,
+                clientId: KeycloakFixture.WebAppClient)).AccessToken);
+    }
+
     [Fact(Skip = "Keycloak's broker checks realm brute-force state for linked Microsoft users, so SSO is also blocked while locked.")]
     public async Task Wrong_local_passwords_do_not_prevent_Dollarcity_sso()
     {
@@ -646,9 +701,9 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures, ITestOutputHel
 
     private sealed class RecordedEventsClient(List<KeycloakAdminEvent> events) : IKeycloakEventsClient
     {
-        public Task<IReadOnlyList<KeycloakAdminEvent>> GetEventsAsync(string clientId,
+        public Task<IReadOnlyList<KeycloakAdminEvent>> GetEventsAsync(string? clientId,
             IReadOnlyCollection<string> eventTypes, long sinceTimeMs, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<KeycloakAdminEvent>>(events.Where(ev => ev.ClientId == clientId
+            Task.FromResult<IReadOnlyList<KeycloakAdminEvent>>(events.Where(ev => (clientId is null || ev.ClientId == clientId)
                 && ev.Time >= sinceTimeMs && eventTypes.Contains(ev.Type)).OrderBy(ev => ev.Time).ToArray());
 
         public Task<string?> GetUserEmailAsync(string userId, CancellationToken cancellationToken = default) =>
