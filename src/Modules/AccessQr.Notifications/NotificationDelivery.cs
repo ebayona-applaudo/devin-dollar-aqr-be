@@ -125,7 +125,7 @@ public sealed class NotificationDelivery
         }
 
         _queue.AppendAudit(db, notification, decision.RetryAt is not null ? "NOTIFICATION_RETRY_SCHEDULED"
-            : outcome.Result == NotificationSendResult.Sent ? "NOTIFICATION_SENT" : "NOTIFICATION_FAILED");
+            : outcome.Result == NotificationSendResult.Sent ? "NOTIFICATION_SENT" : "NOTIFICATION_FAILED", template.Version);
 
         var raisedDegradation = transport && outcome.Result != NotificationSendResult.PermanentFailure
             && await UpdateOutageAsync(db, notification, outcome.Result, CancellationToken.None);
