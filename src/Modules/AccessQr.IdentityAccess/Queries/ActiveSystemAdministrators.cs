@@ -10,7 +10,7 @@ public sealed record ActiveSystemAdministrator(string Email, string GivenName);
 
 public sealed class ActiveSystemAdministrators
 {
-    private const string RoleName = "Administrador del Sistema";
+    internal const string RoleName = "Administrador del Sistema";
 
     public async Task<ActiveSystemAdministrator[]> ResolveAsync(ModuleDbContext producer, CancellationToken cancellationToken)
     {
