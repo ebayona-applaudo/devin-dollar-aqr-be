@@ -75,7 +75,22 @@ public static class Infrastructure
         builder.Services.AddSingleton<LoginPlatformResolver>();
         builder.Services.TryAddScoped<IWebAppRoleResolver, EmptyWebAppRoleResolver>();
         builder.Services.AddScoped<ILoginHistoryUserLookup, LoginHistoryUserLookup>();
+        builder.Services.AddScoped<ILoginEventUserLookup, LoginEventUserLookup>();
         builder.Services.AddScoped<ILoginRecordWriter, LoginRecordWriter>();
+        builder.Services.AddOptions<KeycloakEventsOptions>()
+            .Configure(options =>
+            {
+                options.Authority = builder.Configuration["Auth:Authority"] ?? string.Empty;
+                options.BackendClientSecret = builder.Configuration["Keycloak:BackendClientSecret"] ?? string.Empty;
+                var interval = builder.Configuration.GetValue<TimeSpan?>("Auth:KeycloakEventsInterval");
+                if (interval is { } configured && configured > TimeSpan.Zero)
+                    options.Interval = configured;
+                options.MessagingConnectionString = connectionString;
+            });
+        builder.Services.AddHttpClient<IKeycloakEventsClient, KeycloakEventsClient>(client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+        });
         var purgeConnectionString = builder.Configuration.GetConnectionString("accessqr_audit_purge");
         builder.Services.AddOptions<LoginHistoryRetentionOptions>()
             .Configure(options =>

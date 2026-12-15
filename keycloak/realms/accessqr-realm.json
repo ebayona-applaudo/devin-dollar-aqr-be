@@ -226,6 +226,19 @@
       "directAccessGrantsEnabled": false,
       "serviceAccountsEnabled": false,
       "fullScopeAllowed": false
+    },
+    {
+      "clientId": "accessqr-backend",
+      "name": "AccessQR Backend",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${ACCESSQR_BACKEND_CLIENT_SECRET}",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false
     }
   ],
   "identityProviders": [
@@ -329,6 +342,26 @@
           "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
         }
       ]
+    },
+    {
+      "username": "service-account-accessqr-backend",
+      "enabled": true,
+      "serviceAccountClientId": "accessqr-backend",
+      "clientRoles": {
+        "realm-management": [
+          "view-events"
+        ]
+      }
     }
-  ]
+  ],
+  "clientScopeMappings": {
+    "realm-management": [
+      {
+        "client": "accessqr-backend",
+        "roles": [
+          "view-events"
+        ]
+      }
+    ]
+  }
 }

@@ -93,4 +93,58 @@ public sealed class LoginRecordUnitTests
         Assert.Equal(new DateTimeOffset(2026, 12, 15, 3, 0, 0, TimeSpan.Zero), nextTomorrow);
         Assert.Equal(TimeSpan.Zero, nextTomorrow.Offset);
     }
+
+    [Fact]
+    public void User_agent_normalization_uses_fallback_and_truncates_to_512_chars()
+    {
+        Assert.Equal("unknown", LoginUserAgents.Normalize(null));
+        Assert.Equal("unknown", LoginUserAgents.Normalize("   "));
+        Assert.Equal("Desconocido", LoginUserAgents.Normalize("", LoginUserAgents.KeycloakEvent));
+        Assert.Equal("Test-Agent/1.0", LoginUserAgents.Normalize("  Test-Agent/1.0  "));
+        var longAgent = new string('a', 600);
+        Assert.Equal(512, LoginUserAgents.Normalize(longAgent).Length);
+    }
+
+    [Fact]
+    public void Keycloak_event_mapper_maps_known_login_errors_and_ignores_others()
+    {
+        var time = DateTimeOffset.Parse("2026-12-14T20:00:00Z").ToUnixTimeMilliseconds();
+
+        var emptyUser = KeycloakLoginEventMapper.Map(new KeycloakAdminEvent(
+            "ev-1", time, "LOGIN_ERROR", "accessqr-webapp", null, "198.51.100.1", "user_not_found",
+            new Dictionary<string, string> { ["username"] = "   " }));
+        Assert.NotNull(emptyUser);
+        Assert.Equal(LoginResults.FailedEmptyField, emptyUser.Result);
+        Assert.Equal(string.Empty, emptyUser.Email);
+        Assert.Equal(LoginUserAgents.KeycloakEvent, emptyUser.UserAgent);
+        Assert.Equal(AuthenticationMethods.ExternalCredentials, emptyUser.AuthenticationMethod);
+
+        var wrongPassword = KeycloakLoginEventMapper.Map(new KeycloakAdminEvent(
+            "ev-2", time, "LOGIN_ERROR", "accessqr-webapp", "kc-1", "198.51.100.2", "invalid_user_credentials",
+            new Dictionary<string, string> { ["username"] = "tenant.admin@example.com" }));
+        Assert.NotNull(wrongPassword);
+        Assert.Equal(LoginResults.InvalidCredentials, wrongPassword.Result);
+        Assert.Equal("tenant.admin@example.com", wrongPassword.Email);
+
+        var unknownEmail = KeycloakLoginEventMapper.Map(new KeycloakAdminEvent(
+            "ev-3", time, "LOGIN_ERROR", "accessqr-webapp", null, "198.51.100.3", "user_not_found",
+            new Dictionary<string, string> { ["username"] = "nadie@example.com" }));
+        Assert.NotNull(unknownEmail);
+        Assert.Equal(LoginResults.InvalidCredentials, unknownEmail.Result);
+
+        var disabled = KeycloakLoginEventMapper.Map(new KeycloakAdminEvent(
+            "ev-4", time, "LOGIN_ERROR", "accessqr-webapp", "kc-2", "198.51.100.4", "user_disabled",
+            new Dictionary<string, string> { ["username"] = "ext.host@example.com" }));
+        Assert.NotNull(disabled);
+        Assert.Equal(LoginResults.AccountDisabled, disabled.Result);
+
+        var unmapped = KeycloakLoginEventMapper.Map(new KeycloakAdminEvent(
+            "ev-5", time, "LOGIN_ERROR", "accessqr-webapp", "kc-2", "198.51.100.4", "user_temporarily_disabled",
+            new Dictionary<string, string> { ["username"] = "ext.host@example.com" }));
+        Assert.Null(unmapped);
+
+        var loginSuccess = KeycloakLoginEventMapper.Map(new KeycloakAdminEvent(
+            "ev-6", time, "LOGIN", "accessqr-webapp", "kc-1", "198.51.100.5", null, null));
+        Assert.Null(loginSuccess);
+    }
 }

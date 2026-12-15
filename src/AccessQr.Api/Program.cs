@@ -18,6 +18,7 @@ builder.Services.AddOptions<CredentialOptions>().BindConfiguration(CredentialOpt
 builder.Services.AddOptions<PeopleOptions>().BindConfiguration(PeopleOptions.Section);
 builder.Services.AddOptions<EmailOptions>().BindConfiguration(EmailOptions.Section);
 builder.Services.AddHostedService<LoginRecordPurgeBootstrap>();
+builder.Services.AddHostedService<KeycloakEventsBootstrap>();
 builder.Services.AddAccessQrErrors();
 
 var app = builder.Build();

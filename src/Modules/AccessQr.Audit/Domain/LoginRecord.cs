@@ -12,8 +12,9 @@ public sealed class LoginRecord : Entity, IAppendOnlyRecord
     public LoginRecord(LoginRecordEntry entry)
     {
         Guard.Against.Null(entry);
-        Guard.Against.Default(entry.UserId);
-        Guard.Against.NullOrWhiteSpace(entry.Email);
+        if (entry.UserId is { } userId)
+            Guard.Against.Default(userId);
+        Guard.Against.Null(entry.Email);
         Guard.Against.NullOrWhiteSpace(entry.Platform);
         Guard.Against.NullOrWhiteSpace(entry.AuthenticationMethod);
         Guard.Against.NullOrWhiteSpace(entry.IpAddress);
@@ -30,11 +31,13 @@ public sealed class LoginRecord : Entity, IAppendOnlyRecord
         OccurredAtUtc = entry.OccurredAtUtc.ToUniversalTime();
         IpAddress = entry.IpAddress;
         Result = entry.Result;
+        UserAgent = LoginUserAgents.Normalize(entry.UserAgent);
+        KeycloakEventId = string.IsNullOrWhiteSpace(entry.KeycloakEventId) ? null : entry.KeycloakEventId.Trim();
     }
 
     public string? SessionId { get; private set; }
     public string ClientId { get; private set; } = string.Empty;
-    public Guid UserId { get; private set; }
+    public Guid? UserId { get; private set; }
     public string Email { get; private set; } = string.Empty;
     public string RolesJson { get; private set; } = "[]";
     public string Platform { get; private set; } = string.Empty;
@@ -43,6 +46,8 @@ public sealed class LoginRecord : Entity, IAppendOnlyRecord
     public DateTimeOffset OccurredAtUtc { get; private set; }
     public string IpAddress { get; private set; } = string.Empty;
     public string Result { get; private set; } = string.Empty;
+    public string UserAgent { get; private set; } = LoginUserAgents.MissingHeader;
+    public string? KeycloakEventId { get; private set; }
 
     public IReadOnlyList<string> GetRoles() =>
         JsonSerializer.Deserialize<string[]>(RolesJson) ?? [];

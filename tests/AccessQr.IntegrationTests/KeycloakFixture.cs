@@ -33,6 +33,7 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
     public string ExtHostPassword { get; } = NewPassword();
     public string TenantAdminOtpSecret { get; } = RandomNumberGenerator.GetHexString(20);
     public string ExtHostOtpSecret { get; } = RandomNumberGenerator.GetHexString(20);
+    public string BackendClientSecret { get; } = RandomNumberGenerator.GetHexString(32);
     public Uri BaseUrl => new($"http://localhost:{_port}");
     public string Authority => $"{BaseUrl}realms/accessqr";
 
@@ -84,6 +85,7 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
             .WithEnvironment("ACCESSQR_MICROSOFT_BROWSER_URL", BaseUrl.ToString().TrimEnd('/'))
             .WithEnvironment("ACCESSQR_MICROSOFT_BACKCHANNEL_URL", "http://localhost:8080")
             .WithEnvironment("ACCESSQR_MICROSOFT_CLIENT_SECRET", RandomNumberGenerator.GetHexString(32))
+            .WithEnvironment("ACCESSQR_BACKEND_CLIENT_SECRET", BackendClientSecret)
             .WithEnvironment("ACCESSQR_MICROSOFT_USER_PASSWORD", MicrosoftUserPassword)
             .WithEnvironment("ACCESSQR_TENANT_ADMIN_PASSWORD", TenantAdminPassword)
             .WithEnvironment("ACCESSQR_EXT_HOST_PASSWORD", ExtHostPassword)
