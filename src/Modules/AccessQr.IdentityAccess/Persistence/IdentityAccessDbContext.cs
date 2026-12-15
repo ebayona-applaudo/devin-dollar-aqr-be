@@ -57,6 +57,8 @@ public sealed class IdentityAccessDbContext(DbContextOptions<IdentityAccessDbCon
         permission.Property(p => p.Action).HasMaxLength(64);
         permission.Property(p => p.Label).HasMaxLength(128);
         permission.Property(p => p.RequiredAction).HasMaxLength(64);
+        permission.Property(p => p.Description).HasMaxLength(512);
+        permission.Property(p => p.Group).HasMaxLength(64);
         permission.HasIndex(p => new { p.ModuleId, p.Action }).IsUnique();
         permission.HasOne(p => p.Module).WithMany().HasForeignKey(p => p.ModuleId);
 
