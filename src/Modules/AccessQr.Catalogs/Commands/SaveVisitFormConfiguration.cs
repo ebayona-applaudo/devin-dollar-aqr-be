@@ -53,9 +53,10 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
                 !reasonUpdates.TryAdd(id, active))
                 issues.Add(new("rejectionReasons", "VISIT_FORM_INVALID_REJECTION_REASONS"));
         }
-        if (reasonUpdates.Count != reasons.Count)
+        if (request.RejectionReasons is null || reasonUpdates.Count != reasons.Count)
             issues.Add(new("rejectionReasons", "VISIT_FORM_INVALID_REJECTION_REASONS"));
-        if (!issues.Any(issue => issue.Field == "rejectionReasons") && !reasonUpdates.ContainsValue(true))
+        if (reasons.Count > 0 && !issues.Any(issue => issue.Field == "rejectionReasons") &&
+            !reasonUpdates.ContainsValue(true))
             issues.Add(new("rejectionReasons", "VISIT_FORM_REJECTION_REASON_REQUIRED"));
         if (issues.Count > 0)
             return new(null, issues.Distinct().ToArray());

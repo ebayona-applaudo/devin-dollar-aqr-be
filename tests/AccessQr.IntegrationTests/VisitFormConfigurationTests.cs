@@ -225,6 +225,32 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
     }
 
     [Fact]
+    public async Task Saves_field_changes_with_an_empty_rejection_reason_catalog()
+    {
+        await using var app = await StartAsync();
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        await db.RejectionReasons.ExecuteDeleteAsync();
+        using var admin = await ClientAsync(app, Admin);
+        var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Empty(seed.RejectionReasons);
+
+        var request = Request(seed, "mobilePhone");
+        using var missing = await admin.PutAsJsonAsync(Route, request with { RejectionReasons = null });
+        var error = await ErrorAsync(missing, HttpStatusCode.BadRequest, "VALIDATION_ERROR");
+        Assert.Equal("rejectionReasons", error.Field);
+
+        using var response = await admin.PutAsJsonAsync(Route, request);
+        var saved = await ReadAsync(response);
+        Assert.Equal(seed.Version + 1, saved.Version);
+        Assert.Empty(saved.RejectionReasons);
+        var reread = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.False(Field(reread, "mobilePhone").Enabled);
+        Assert.Empty(reread.RejectionReasons);
+        Assert.Single(await AuditsAsync(app, Updated));
+    }
+
+    [Fact]
     public async Task Allows_only_one_concurrent_save_and_rejects_a_stale_no_op()
     {
         await using var app = await StartAsync();
