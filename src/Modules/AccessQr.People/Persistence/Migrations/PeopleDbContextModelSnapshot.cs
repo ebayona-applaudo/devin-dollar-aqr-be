@@ -18,16 +18,80 @@ namespace AccessQr.People.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("people")
-                .HasAnnotation("ProductVersion", "10.0.5")
+                .HasAnnotation("ProductVersion", "10.0.14")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128)
                 .HasAnnotation("WolverineEnabled", "true");
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("AccessQr.People.BuildingAdministrator", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AssignmentState")
+                        .IsRequired()
+                        .HasMaxLength(24)
+                        .HasColumnType("nvarchar(24)");
+
+                    b.Property<Guid?>("BuildingId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("nvarchar(32)");
+
+                    b.Property<DateTimeOffset?>("InvitationExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("InvitationLinkHash")
+                        .HasMaxLength(64)
+                        .HasColumnType("nvarchar(64)");
+
+                    b.Property<DateTimeOffset?>("InvitationSentAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("InvitationStatus")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<string>("Type")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BuildingId")
+                        .IsUnique()
+                        .HasFilter("[Type] = 'PRINCIPAL'");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("BuildingId", "UserId")
+                        .IsUnique()
+                        .HasFilter("[BuildingId] IS NOT NULL");
+
+                    b.HasIndex(new[] { "UserId" }, "IX_BuildingAdministrators_PendingUser")
+                        .IsUnique()
+                        .HasFilter("[BuildingId] IS NULL");
+
+                    b.ToTable("BuildingAdministrators", "people", t =>
+                        {
+                            t.HasCheckConstraint("CK_BuildingAdministrators_Assignment", "([AssignmentState] = 'ASSIGNED' AND [BuildingId] IS NOT NULL AND [Type] IS NOT NULL) OR ([AssignmentState] = 'PENDING_ASSIGNMENT' AND [BuildingId] IS NULL AND [Type] IS NULL)");
+                        });
+                });
+
             modelBuilder.Entity("AccessQr.SharedKernel.Audit.AuditRecord", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedNever()
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("Action")

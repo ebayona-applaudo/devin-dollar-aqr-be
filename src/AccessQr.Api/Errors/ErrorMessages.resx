@@ -37,4 +37,12 @@
   <data name="VISIT_FORM_CUSTOM_IMMUTABLE" xml:space="preserve"><value>El tipo de campo no puede cambiar una vez creado.</value></data>
   <data name="EXPORT_TOO_LARGE" xml:space="preserve"><value>La exportación supera el máximo de registros permitido. Aplique más filtros e intente de nuevo.</value></data>
   <data name="EXPORT_TIMEOUT" xml:space="preserve"><value>La exportación tardó demasiado. Aplique más filtros e intente de nuevo.</value></data>
+  <data name="QUERY_TOO_SHORT" xml:space="preserve"><value>Ingresa al menos dos caracteres.</value></data>
+  <data name="AD_EMPLOYEE_NOT_FOUND" xml:space="preserve"><value>Empleado no encontrado en el directorio corporativo. Verifique el correo e intente nuevamente.</value></data>
+  <data name="AD_SERVICE_UNAVAILABLE" xml:space="preserve"><value>Error al consultar el directorio. Por favor, intente nuevamente más tarde.</value></data>
+  <data name="AD_TIMEOUT" xml:space="preserve"><value>Error al consultar el directorio. Por favor, intente nuevamente más tarde.</value></data>
+  <data name="BUILDING_HAS_NO_PRINCIPAL_ADMIN" xml:space="preserve"><value>Selecciona un administrador principal antes de agregar administradores secundarios.</value></data>
+  <data name="USER_ALREADY_PRINCIPAL_FOR_BUILDING" xml:space="preserve"><value>El administrador principal no puede ser también administrador secundario.</value></data>
+  <data name="DUPLICATE_BUILDING_ADMIN" xml:space="preserve"><value>El administrador secundario está repetido.</value></data>
+  <data name="BUILDING_ADMIN_LIMIT" xml:space="preserve"><value>Un edificio admite como máximo {0} administradores.</value></data>
 </root>
