@@ -1,0 +1,195 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using AccessQr.IdentityAccess.Domain;
+using AccessQr.IdentityAccess.Endpoints;
+using AccessQr.IdentityAccess.Persistence;
+using AccessQr.IdentityAccess.Queries;
+using AccessQr.SharedKernel.Audit;
+using AccessQr.SharedKernel.Errors;
+using AccessQr.SharedKernel.Persistence;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace AccessQr.IntegrationTests;
+
+[Collection(BackendCollection.Name)]
+public sealed class RoleListTests(BackendFixtures fixtures, ITestOutputHelper output)
+{
+    private const string Path = "/api/v1/roles";
+    private const string Admin = "sysadmin@dollarcity.com";
+    private const string Limited = "bo.limited@dollarcity.com";
+    private static readonly DateTimeOffset Created = new(2026, 12, 10, 3, 30, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task Lists_roles_with_validated_server_paging_filters_and_permission()
+    {
+        await using var app = await StartAsync();
+        using var client = await ClientAsync(app, Admin);
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+
+        var alreadyActive = await db.BackofficeRoles.CountAsync(role => role.Status == RoleStatus.Active);
+        db.BackofficeRoles.AddRange(Enumerable.Range(0, 30 - alreadyActive)
+            .Select(index => Role($"U28.1 fixture {index:D2}")));
+        db.BackofficeRoles.AddRange(Role("Inactive fixture", RoleStatus.Inactive),
+            Role("Archived fixture", RoleStatus.Active, Created));
+        await db.SaveChangesAsync();
+
+        var first = await ReadAsync(client);
+        Assert.Equal(new Pagination(1, 10, 30, 3), first.Pagination);
+        Assert.Equal(10, first.Items.Length);
+        Assert.Equal(new RoleListCounters(30, 1, 1), first.Counters);
+        Assert.Equal(new Pagination(9, 10, 30, 3), (await ReadAsync(client, "?page=9")).Pagination);
+        Assert.Empty((await ReadAsync(client, "?page=9")).Items);
+        var archived = Assert.Single((await ReadAsync(client, "?tAB=ARCHIVED")).Items);
+        Assert.Equal("ACTIVE", archived.Status);
+        Assert.Equal(Created, archived.ArchivedAt);
+        Assert.True(Assert.Single((await ReadAsync(client, "?Name=Administrador%20del%20Sistema")).Items)
+            .HierarchicalProtection);
+
+        var ids = new HashSet<Guid>();
+        var names = new List<string>();
+        for (var page = 1; page <= 3; page++)
+        {
+            var batch = await ReadAsync(client, $"?pAGE={page}&SortBy=name&SortOrder=asc&Name=U28.1%20fixture");
+            Assert.Equal(30 - alreadyActive, batch.Pagination.TotalRecords);
+            Assert.Equal(first.Counters, batch.Counters);
+            foreach (var row in batch.Items)
+            {
+                Assert.True(ids.Add(row.Id));
+                names.Add(row.Name);
+            }
+        }
+        Assert.Equal(30 - alreadyActive, ids.Count);
+        Assert.Equal(names.Order(StringComparer.OrdinalIgnoreCase), names);
+
+        await AssertInvalidAsync(client, "?PageSize=20", "pageSize", "pageSize must be one of: 10, 25, 50.");
+        await AssertInvalidAsync(client, "?Page=0", "page", "page must be 1 or more.");
+        await AssertInvalidAsync(client, "?SortBy=unknown", "sortBy");
+        await AssertInvalidAsync(client, "?CreatedFrom=2026-12-10&CreatedTo=2026-12-01", "createdFrom");
+        await AssertInvalidAsync(client, "?MinActiveUserCount=-1", "minActiveUserCount");
+        await AssertInvalidAsync(client, "?MinActiveUserCount=4&MaxActiveUserCount=2", "minActiveUserCount");
+        await AssertInvalidAsync(client, "?Tab=OTHER", "tab");
+        await AssertInvalidAsync(client, "?SortOrder=other", "sortOrder");
+        Assert.Empty((await ReadAsync(client, "?Name=zzz-no-match")).Items);
+
+        var bodega = Role("Bodega [Fake]");
+        var supervisor = Role("Supervisor");
+        var percentages = Role("Ventas 20%_");
+        db.BackofficeRoles.AddRange(bodega, supervisor, percentages, Role("Bodega A"), Role("Ventas"));
+        AddUsers(db, bodega, 2);
+        AddUsers(db, supervisor, 3);
+        AddUsers(db, percentages, 5);
+        AddUsers(db, bodega, 1, UserStatus.Inactive);
+        await db.SaveChangesAsync();
+        Assert.Equal(bodega.Id, Assert.Single((await ReadAsync(client, "?Name=%5BFake%5D")).Items).Id);
+        Assert.Equal(percentages.Id, Assert.Single((await ReadAsync(client, "?Name=%25")).Items).Id);
+        Assert.Equal(percentages.Id, Assert.Single((await ReadAsync(client, "?Name=%5F")).Items).Id);
+        Assert.Contains((await ReadAsync(client, "?Name=superv")).Items, item => item.Id == supervisor.Id);
+        var counts = await ReadAsync(client, "?MinActiveUserCount=3&SortBy=activeUserCount&SortOrder=asc");
+        Assert.Equal(
+            new[] { (supervisor.Id, 3), (percentages.Id, 5) },
+            counts.Items.Where(row => new[] { supervisor.Id, percentages.Id, bodega.Id }.Contains(row.Id))
+                .Select(row => (row.Id, row.ActiveUserCount)));
+        var bounded = await ReadAsync(client, "?MinActiveUserCount=3&MaxActiveUserCount=3&Name=Supervisor");
+        Assert.Equal(supervisor.Id, Assert.Single(bounded.Items).Id);
+
+        const string dateFilter = "?Name=%5BFake%5D&CreatedFrom=2026-12-09&CreatedTo=2026-12-09";
+        var dated = Assert.Single((await ReadAsync(client, dateFilter, "-6")).Items);
+        Assert.Equal(Created, dated.CreatedAt);
+        Assert.Equal(TimeSpan.Zero, dated.CreatedAt.Offset);
+        Assert.Empty((await ReadAsync(client, dateFilter)).Items);
+
+        using var limited = await ClientAsync(app, Limited);
+        using var denied = await limited.GetAsync(Path);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal("FORBIDDEN", (await denied.Content.ReadFromJsonAsync<ApiError>())!.Error);
+        var limitedUser = await db.Users.SingleAsync(user => user.Email == Limited);
+        Assert.True(await db.Set<AuditRecord>().AnyAsync(record => record.Actor == limitedUser.Id.ToString()
+            && record.Action == "ACCESS_DENIED" && record.AfterJson!.Contains(Path)));
+    }
+
+    [Fact]
+    public async Task Serves_a_filtered_sorted_page_from_ten_thousand_roles_in_under_two_seconds()
+    {
+        await using var app = await StartAsync();
+        using var client = await ClientAsync(app, Admin);
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        foreach (var batch in Enumerable.Range(0, 10_000).Chunk(1000))
+        {
+            db.BackofficeRoles.AddRange(batch.Select(index =>
+                new BackofficeRole($"U28.1 perf {index:D5}", "", RoleStatus.Active, false, Created.AddSeconds(index))));
+            await db.SaveChangesAsync();
+            db.ChangeTracker.Clear();
+        }
+        await ReadAsync(client, "?Name=U28.1%20warmup&SortBy=createdAt");
+
+        var start = Stopwatch.GetTimestamp();
+        var result = await ReadAsync(client, "?Name=U28.1%20perf&SortBy=createdAt&SortOrder=desc");
+        var elapsed = Stopwatch.GetElapsedTime(start);
+        output.WriteLine($"10,000 roles: {elapsed.TotalMilliseconds:F1} ms");
+        Assert.True(elapsed < TimeSpan.FromSeconds(2), $"List took {elapsed.TotalMilliseconds:F1} ms.");
+        Assert.Equal(new Pagination(1, 10, 10_000, 1000), result.Pagination);
+        Assert.Equal(10, result.Items.Length);
+        Assert.Equal("U28.1 perf 09999", result.Items[0].Name);
+    }
+
+    private Task<WebApplication> StartAsync() => BackendHost.StartAsync(fixtures.NewDatabase(),
+        settings: new Dictionary<string, string?> { ["Auth:Authority"] = fixtures.Keycloak.Authority },
+        useTestServer: false, mapEndpoints: app => app.MapRoleEndpoints());
+
+    private async Task<HttpClient> ClientAsync(WebApplication app, string email)
+    {
+        var token = (await fixtures.Keycloak.SignInEmployeeAsync(email)).Token;
+        var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    private static BackofficeRole Role(string name, RoleStatus status = RoleStatus.Active,
+        DateTimeOffset? archivedAt = null) => new(name, "", status, false, Created, archivedAt: archivedAt);
+
+    private static void AddUsers(IdentityAccessDbContext db, BackofficeRole role, int count,
+        UserStatus status = UserStatus.Active)
+    {
+        for (var index = 0; index < count; index++)
+        {
+            var user = new User($"{role.Id}-{status}-{index}@example.test", "Fixture", "User", null,
+                UserOrigin.External, status);
+            user.AssignRole(role);
+            db.Users.Add(user);
+        }
+    }
+
+    private static async Task<RoleListResult> ReadAsync(HttpClient client, string query = "", string? offset = null)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, Path + query);
+        if (offset is not null)
+            request.Headers.Add("x-offset", offset);
+        using var response = await client.SendAsync(request);
+        Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+        return (await response.Content.ReadFromJsonAsync<RoleListResult>())!;
+    }
+
+    private static async Task AssertInvalidAsync(HttpClient client, string query, string field, string? message = null)
+    {
+        using var response = await client.GetAsync(Path + query);
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var error = (await response.Content.ReadFromJsonAsync<ApiError>())!;
+        Assert.Equal("VALIDATION_ERROR", error.Error);
+        Assert.Equal(field, error.Field);
+        var detail = Assert.Single(error.Fields);
+        Assert.Equal(field, detail.Field);
+        if (message is not null)
+        {
+            Assert.Equal(message, error.Message);
+            Assert.Equal(message, detail.Message);
+        }
+    }
+}

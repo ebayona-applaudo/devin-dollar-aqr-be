@@ -4,6 +4,7 @@ using AccessQr.IdentityAccess.Domain;
 using AccessQr.IdentityAccess.Persistence;
 using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.Persistence;
+using AccessQr.SharedKernel.Time;
 using Microsoft.EntityFrameworkCore;
 
 namespace AccessQr.IdentityAccess.Seed;
@@ -31,12 +32,13 @@ public sealed record IdentitySeed(IReadOnlyList<SeedRole> BackofficeRoles, IRead
     private const string AuditCorrelationId = "identity-seed";
 
     public async Task ApplyAsync(IdentityAccessDbContext db, IBusinessCodeGenerator businessCodes, IAuditWriter audit,
-        CancellationToken cancellationToken = default)
+        IUtcClock clock, CancellationToken cancellationToken = default)
     {
         var roles = await db.BackofficeRoles.ToDictionaryAsync(role => role.Name, cancellationToken);
         foreach (var seedRole in BackofficeRoles.Where(role => !roles.ContainsKey(role.Name)))
         {
-            var role = new BackofficeRole(seedRole.Name, seedRole.Description, seedRole.Status, seedRole.Protected);
+            var role = new BackofficeRole(seedRole.Name, seedRole.Description, seedRole.Status, seedRole.Protected,
+                clock.UtcNow);
             db.BackofficeRoles.Add(role);
             roles.Add(role.Name, role);
             Audit(nameof(BackofficeRole), role.Id, seedRole);
