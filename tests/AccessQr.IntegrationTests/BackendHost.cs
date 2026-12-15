@@ -61,6 +61,9 @@ internal static class BackendHost
                     IF SCHEMA_ID(N'samples') IS NULL EXEC(N'CREATE SCHEMA [samples]');
                     IF OBJECT_ID(N'samples.Entities', N'U') IS NULL
                         CREATE TABLE [samples].[Entities] ([Id] uniqueidentifier PRIMARY KEY, [Name] nvarchar(max) NOT NULL);
+                    IF OBJECT_ID(N'samples.ExportSamples', N'U') IS NULL
+                        CREATE TABLE [samples].[ExportSamples] ([Id] uniqueidentifier PRIMARY KEY,
+                            [Name] nvarchar(200) NOT NULL, [Active] bit NOT NULL, [CreatedAt] datetimeoffset NOT NULL);
                     """);
             }
 

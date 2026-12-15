@@ -17,6 +17,7 @@ using AccessQr.Notifications;
 using AccessQr.Notifications.Persistence;
 using AccessQr.People.Persistence;
 using AccessQr.SharedKernel.Audit;
+using AccessQr.SharedKernel.Csv;
 using AccessQr.SharedKernel.Persistence;
 using AccessQr.SharedKernel.Time;
 using AccessQr.SharedKernel.Validation;
@@ -25,6 +26,7 @@ using JasperFx;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Net.Http.Headers;
 using Wolverine;
 using Wolverine.EntityFrameworkCore;
 using Wolverine.SqlServer;
@@ -58,7 +60,8 @@ public static class Infrastructure
         var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
             ?? (builder.Environment.IsDevelopment() ? ["http://localhost:5173", "http://localhost:5174"] : []);
         builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
-            policy.WithOrigins(allowedOrigins).AllowAnyMethod().AllowAnyHeader()));
+            policy.WithOrigins(allowedOrigins).AllowAnyMethod().AllowAnyHeader()
+                .WithExposedHeaders(HeaderNames.ContentDisposition)));
         builder.Services.Configure<ForwardedHeadersOptions>(options =>
         {
             options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
@@ -73,6 +76,9 @@ public static class Infrastructure
             }
         });
         builder.Services.AddScoped<IAuditWriter, AuditWriter>();
+        builder.Services.AddOptions<ExportOptions>().BindConfiguration(ExportOptions.Section)
+            .ValidateDataAnnotations().ValidateOnStart();
+        builder.Services.AddScoped<CsvExporter>();
         builder.Services.AddOptions<LoginPlatformOptions>().BindConfiguration("Identity");
         builder.Services.AddSingleton<LoginPlatformResolver>();
         builder.Services.TryAddScoped<IWebAppRoleResolver, EmptyWebAppRoleResolver>();

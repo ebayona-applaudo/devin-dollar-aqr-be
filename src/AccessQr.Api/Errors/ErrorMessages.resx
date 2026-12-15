@@ -15,4 +15,6 @@
   <data name="CONFLICT" xml:space="preserve"><value>La solicitud entra en conflicto con el estado actual.</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>Ocurrió un error inesperado.</value></data>
   <data name="REQUEST_ERROR" xml:space="preserve"><value>No se pudo procesar la solicitud.</value></data>
+  <data name="EXPORT_TOO_LARGE" xml:space="preserve"><value>La exportación supera el máximo de registros permitido. Aplique más filtros e intente de nuevo.</value></data>
+  <data name="EXPORT_TIMEOUT" xml:space="preserve"><value>La exportación tardó demasiado. Aplique más filtros e intente de nuevo.</value></data>
 </root>
