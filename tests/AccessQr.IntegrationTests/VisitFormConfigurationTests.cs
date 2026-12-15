@@ -1,0 +1,191 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using AccessQr.Catalogs.Commands;
+using AccessQr.Catalogs.Persistence;
+using AccessQr.Catalogs.Queries;
+using AccessQr.IdentityAccess.Persistence;
+using AccessQr.SharedKernel.Audit;
+using AccessQr.SharedKernel.Errors;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Xunit;
+
+namespace AccessQr.IntegrationTests;
+
+[Collection(BackendCollection.Name)]
+public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
+{
+    private const string Route = "/api/v1/visit-form-configuration";
+    private const string Admin = "sysadmin@dollarcity.com";
+    private const string Limited = "bo.limited@dollarcity.com";
+    private const string Updated = "VISIT_FORM_CONFIGURATION_UPDATED";
+
+    [Fact]
+    public async Task Reads_seed_and_persists_only_real_changes_with_one_audit()
+    {
+        await using var app = await StartAsync();
+        using var admin = await ClientAsync(app, Admin);
+        var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Equal(1, seed.Version);
+        Assert.Equal(TimeSpan.Zero, seed.UpdatedAt.Offset);
+        Assert.Equal(new[] { "BASIC", "VISIT_DETAILS" }, seed.Sections.Select(section => section.Section));
+        Assert.Equal(new[] { "firstName", "lastName", "documentType", "documentNumber", "mobilePhone", "email",
+                "company", "comment", "host", "visitReason", "validity", "usageCount", "parkingRequired",
+                "specialAccessRequired", "attachments" },
+            seed.Sections.SelectMany(section => section.Fields).Select(field => field.Key));
+        Assert.All(seed.Sections.SelectMany(section => section.Fields), field =>
+        {
+            Assert.True(field.Enabled && field.Predefined);
+            Assert.Equal(field.Locked, field.Required);
+            Assert.Equal(7, field.Id.Version);
+            Assert.Null(field.Type);
+        });
+        Assert.Equal(new[] { "firstName", "lastName", "host", "visitReason", "validity" },
+            seed.Sections.SelectMany(section => section.Fields).Where(field => field.Locked).Select(field => field.Key));
+        using var noOp = await admin.PutAsJsonAsync(Route, Request(seed));
+        Assert.Equal(seed.UpdatedAt, (await ReadAsync(noOp)).UpdatedAt);
+        Assert.Empty(await AuditsAsync(app, Updated));
+
+        var start = DateTimeOffset.UtcNow;
+        using var changed = await admin.PutAsJsonAsync(Route, Request(seed, "mobilePhone"));
+        var saved = await ReadAsync(changed);
+        Assert.Equal(2, saved.Version);
+        using var anotherSession = await ClientAsync(app, Admin);
+        var reread = (await anotherSession.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Equal(saved.UpdatedAt, reread.UpdatedAt);
+        Assert.False(Field(reread, "mobilePhone").Enabled);
+        Assert.All(reread.Sections.SelectMany(section => section.Fields).Where(field => field.Key != "mobilePhone"),
+            field => Assert.True(field.Enabled));
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var catalog = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        var configuration = await catalog.VisitFormConfigurations.SingleAsync();
+        var identity = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var actor = await identity.Users.SingleAsync(user => user.Email == Admin);
+        var audit = Assert.Single(await AuditsAsync(app, Updated));
+        Assert.Equal(actor.Id, configuration.UpdatedBy);
+        Assert.Equal(actor.Id.ToString(), audit.Actor);
+        Assert.Equal(configuration.Id.ToString(), audit.EntityId);
+        Assert.Equal(7, configuration.Id.Version);
+        Assert.InRange(audit.OccurredAtUtc, start, DateTimeOffset.UtcNow);
+        Assert.Equal(TimeSpan.Zero, audit.OccurredAtUtc.Offset);
+        Assert.True(IPAddress.TryParse(audit.IpAddress, out _));
+        AssertFlags(audit.BeforeJson!, enabled: true);
+        AssertFlags(audit.AfterJson!, enabled: false);
+    }
+
+    [Fact]
+    public async Task Rejects_invalid_bodies_before_version_and_permission_before_binding()
+    {
+        await using var app = await StartAsync();
+        using var admin = await ClientAsync(app, Admin);
+        using var limited = await ClientAsync(app, Limited);
+        var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        var fields = Request(seed).Fields!;
+        using var deniedGet = await limited.GetAsync(Route);
+        using var deniedPut = await limited.PutAsync(Route, new StringContent("{", Encoding.UTF8, "application/json"));
+        foreach (var denied in new[] { deniedGet, deniedPut })
+        {
+            var error = await ErrorAsync(denied, HttpStatusCode.Forbidden, "FORBIDDEN");
+            Assert.StartsWith("No tiene permisos para", error.Message);
+        }
+        Assert.Equal(2, (await AuditsAsync(app, "ACCESS_DENIED")).Count);
+
+        await InvalidAsync(fields.Select(field => field!.Key == "visitReason"
+            ? field with { Enabled = false } : field).ToArray(), "visitReason", "Este campo no puede deshabilitarse");
+        await InvalidAsync(fields.Select(field => field!.Key == "email"
+            ? field with { Enabled = false, Required = true } : field).ToArray(), "email");
+        await InvalidAsync(fields[1..], "firstName");
+        await InvalidAsync([.. fields, fields[0]], "firstName");
+        await InvalidAsync([.. fields, new("unknown", true, false)], "fields");
+
+        var reread = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Equal(seed.Version, reread.Version);
+        Assert.Equal(seed.UpdatedAt, reread.UpdatedAt);
+        Assert.Empty(await AuditsAsync(app, Updated));
+
+        async Task InvalidAsync(VisitFormFieldUpdate?[] changes, string field, string? message = null)
+        {
+            using var response = await admin.PutAsJsonAsync(Route, new VisitFormSaveRequest(seed.Version + 1, changes));
+            var error = await ErrorAsync(response, HttpStatusCode.BadRequest, "VALIDATION_ERROR");
+            Assert.Equal(field, error.Field);
+            if (message is not null)
+                Assert.Equal(message, Assert.Single(error.Fields).Message);
+        }
+    }
+
+    [Fact]
+    public async Task Allows_only_one_concurrent_save_and_rejects_a_stale_no_op()
+    {
+        await using var app = await StartAsync();
+        using var admin = await ClientAsync(app, Admin);
+        var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        var results = await Task.WhenAll(admin.PutAsJsonAsync(Route, Request(seed, "mobilePhone")),
+            admin.PutAsJsonAsync(Route, Request(seed, "email")));
+        using var success = Assert.Single(results, response => response.StatusCode == HttpStatusCode.OK);
+        using var conflict = Assert.Single(results, response => response.StatusCode == HttpStatusCode.Conflict);
+        var error = await ErrorAsync(conflict, HttpStatusCode.Conflict, SaveVisitFormConfiguration.ConflictCode);
+        Assert.Equal("La configuración fue modificada por otro usuario. Recarga la página para ver los cambios.",
+            error.Message);
+        var saved = await ReadAsync(success);
+        using var stale = await admin.PutAsJsonAsync(Route, Request(saved) with { Version = seed.Version });
+        await ErrorAsync(stale, HttpStatusCode.Conflict, SaveVisitFormConfiguration.ConflictCode);
+        var reread = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Equal(2, reread.Version);
+        Assert.Single(reread.Sections.SelectMany(section => section.Fields), field => !field.Enabled);
+        Assert.Single(await AuditsAsync(app, Updated));
+    }
+
+    private Task<WebApplication> StartAsync() => BackendHost.StartAsync(fixtures.NewDatabase(),
+        settings: new Dictionary<string, string?> { ["Auth:Authority"] = fixtures.Keycloak.Authority },
+        useTestServer: false);
+
+    private async Task<HttpClient> ClientAsync(WebApplication app, string email)
+    {
+        var token = (await fixtures.Keycloak.SignInEmployeeAsync(email)).Token;
+        var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    private static VisitFormSaveRequest Request(VisitFormResult result, string? disable = null) =>
+        new(result.Version, result.Sections.SelectMany(section => section.Fields).Select(field =>
+            new VisitFormFieldUpdate(field.Key, field.Key != disable && field.Enabled, field.Required)).ToArray());
+
+    private static VisitFormFieldResult Field(VisitFormResult result, string key) =>
+        result.Sections.SelectMany(section => section.Fields).Single(field => field.Key == key);
+
+    private static async Task<VisitFormResult> ReadAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        return (await response.Content.ReadFromJsonAsync<VisitFormResult>())!;
+    }
+
+    private static async Task<ApiError> ErrorAsync(HttpResponseMessage response, HttpStatusCode status, string code)
+    {
+        Assert.Equal(status, response.StatusCode);
+        var error = (await response.Content.ReadFromJsonAsync<ApiError>())!;
+        Assert.Equal(code, error.Error);
+        return error;
+    }
+
+    private static async Task<List<AuditRecord>> AuditsAsync(WebApplication app, string action)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        return await db.Set<AuditRecord>().AsNoTracking().Where(record => record.Action == action).ToListAsync();
+    }
+
+    private static void AssertFlags(string json, bool enabled)
+    {
+        using var document = JsonDocument.Parse(json);
+        var field = Assert.Single(document.RootElement.EnumerateArray());
+        Assert.Equal("mobilePhone", field.GetProperty("key").GetString());
+        Assert.Equal(enabled, field.GetProperty("enabled").GetBoolean());
+        Assert.False(field.GetProperty("required").GetBoolean());
+    }
+}

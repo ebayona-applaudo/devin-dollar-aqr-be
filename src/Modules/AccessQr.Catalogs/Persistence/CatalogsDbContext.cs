@@ -1,3 +1,4 @@
+using AccessQr.Catalogs.Domain;
 using AccessQr.SharedKernel.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,4 +8,21 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
     : ModuleDbContext(options, Schema)
 {
     public const string Schema = "catalogs";
+
+    public DbSet<VisitFormConfiguration> VisitFormConfigurations => Set<VisitFormConfiguration>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        base.OnModelCreating(modelBuilder);
+        var configuration = modelBuilder.Entity<VisitFormConfiguration>();
+        configuration.Property(row => row.Version).IsConcurrencyToken();
+        configuration.HasMany(row => row.Fields).WithOne().HasForeignKey(field => field.ConfigurationId);
+        var field = modelBuilder.Entity<VisitFormField>();
+        field.ToTable("VisitFormFields");
+        field.Property(row => row.Section).HasMaxLength(30);
+        field.Property(row => row.Key).HasMaxLength(100);
+        field.Property(row => row.Name).HasMaxLength(200);
+        field.Property(row => row.Type).HasMaxLength(50);
+        field.HasIndex(row => new { row.ConfigurationId, row.Key }).IsUnique();
+    }
 }

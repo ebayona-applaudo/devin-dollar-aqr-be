@@ -5,6 +5,8 @@ using AccessQr.Api.Configuration;
 using AccessQr.Audit.Commands;
 using AccessQr.Audit.Persistence;
 using AccessQr.Catalogs.Persistence;
+using AccessQr.Catalogs.Commands;
+using AccessQr.Catalogs.Queries;
 using AccessQr.Credentials.Persistence;
 using AccessQr.IdentityAccess.Commands;
 using AccessQr.IdentityAccess.Domain;
@@ -127,6 +129,8 @@ public static class Infrastructure
         builder.Services.AddModuleDbContext<AuditDbContext>(connectionString, AuditDbContext.Schema);
         builder.Services.AddModuleDbContext<IdentityAccessDbContext>(connectionString, IdentityAccessDbContext.Schema);
         builder.Services.AddModuleDbContext<CatalogsDbContext>(connectionString, CatalogsDbContext.Schema);
+        builder.Services.AddScoped<GetVisitFormConfiguration>();
+        builder.Services.AddScoped<SaveVisitFormConfiguration>();
         builder.Services.AddModuleDbContext<PeopleDbContext>(connectionString, PeopleDbContext.Schema);
         builder.Services.AddModuleDbContext<VisitsDbContext>(connectionString, VisitsDbContext.Schema);
         builder.Services.AddModuleDbContext<CredentialsDbContext>(connectionString, CredentialsDbContext.Schema);
@@ -198,6 +202,8 @@ public static class Infrastructure
         await seed.ApplyAsync(scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>(),
             scope.ServiceProvider.GetRequiredService<IBusinessCodeGenerator>(),
             scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
+            scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
+        await VisitFormSeed.ApplyAsync(scope.ServiceProvider.GetRequiredService<CatalogsDbContext>(),
             scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
     }
 }
