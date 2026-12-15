@@ -11,6 +11,13 @@ public sealed class SampleDbContext(DbContextOptions<SampleDbContext> options) :
 {
     public const string Schema = "samples";
     public DbSet<SampleEntity> Entities => Set<SampleEntity>();
+    public DbSet<ExportSample> ExportSamples => Set<ExportSample>();
+
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        base.OnConfiguring(optionsBuilder);
+        optionsBuilder.AddInterceptors(SlowQueryInterceptor.Instance);
+    }
 }
 
 public sealed class SampleEntity

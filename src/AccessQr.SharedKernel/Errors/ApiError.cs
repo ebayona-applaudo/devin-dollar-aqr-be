@@ -13,3 +13,5 @@ public sealed class ServiceUnavailableException(string code) : ApiException
 {
     public string Code { get; } = code;
 }
+public sealed class ExportTooLargeException : ApiException;
+public sealed class ExportTimeoutException : ApiException;
