@@ -16,10 +16,10 @@ namespace AccessQr.Notifications.Persistence.Migrations
             <!doctype html>
             <html lang="es">
             <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"></head>
-            <body style="margin:0;padding:32px 16px;background:#f0f0f0;color:#000;font:16px/1.5 Roboto,Arial,sans-serif">
-            <div style="max-width:540px;margin:0 auto;background:#fff;border-radius:8px;overflow:hidden">
-            <div style="background:#008755;color:#fff;font-size:24px;font-weight:bold;padding:14px 24px">AccessQR</div>
-            <div style="padding:24px 32px">
+            <body style="margin:0;padding:80px 16px;background:#f0f0f0;color:#000;font:16px/1.5 Roboto,Arial,sans-serif">
+            <div style="max-width:440px;margin:0 auto;background:#fff;border-radius:8px;overflow:hidden;border-bottom:8px solid #008755">
+            <div style="background:#008755;color:#fff;font-size:24px;font-weight:bold;padding:10px 24px">AccessQR</div>
+            <div style="padding:24px 40px;overflow-wrap:anywhere">
             <p>Hola, {{firstName}} {{lastName}}.</p>
             """;
 
