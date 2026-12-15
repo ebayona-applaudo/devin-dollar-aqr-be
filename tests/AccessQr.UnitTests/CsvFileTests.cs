@@ -21,13 +21,13 @@ public sealed class CsvFileTests
         {
             ("=SUM(A1)", (DateTimeOffset?)new DateTimeOffset(2026, 12, 10, 3, 30, 0, TimeSpan.Zero), 1),
             ("+cmd", null, -2), ("-2+3", null, 0), ("@SUM(A1)", null, 0), ("Torre 1", null, 1500),
-            ("Ñandú, \"Sur\"", null, 0)
+            ("Ñandú, \"Sur\"", null, 0), ("Línea 1\nLínea 2", null, 0), ("Torre\rNorte", null, 0)
         }.ToAsyncEnumerable();
 
         var count = await CsvFile.WriteAsync(stream, columns, rows, Offset, CancellationToken.None);
 
         var bytes = stream.ToArray();
-        Assert.Equal(6, count);
+        Assert.Equal(8, count);
         Assert.Equal(Encoding.UTF8.Preamble.ToArray(), bytes[..3]);
         Assert.Equal(
             "Nombre,Fecha,Cantidad\r\n" +
@@ -36,7 +36,9 @@ public sealed class CsvFileTests
             "\"'-2+3\",,0\r\n" +
             "\"'@SUM(A1)\",,0\r\n" +
             "Torre 1,,1500\r\n" +
-            "\"Ñandú, \"\"Sur\"\"\",,0\r\n",
+            "\"Ñandú, \"\"Sur\"\"\",,0\r\n" +
+            "\"Línea 1\nLínea 2\",,0\r\n" +
+            "\"Torre\rNorte\",,0\r\n",
             Encoding.UTF8.GetString(bytes[3..]));
     }
 

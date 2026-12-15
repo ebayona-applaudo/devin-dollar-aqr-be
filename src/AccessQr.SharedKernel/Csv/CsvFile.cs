@@ -19,7 +19,8 @@ public static class CsvFile
         HasHeaderRecord = true,
         InjectionOptions = InjectionOptions.Escape,
         InjectionCharacters = ['=', '+', '-', '@'],
-        InjectionEscapeCharacter = '\''
+        InjectionEscapeCharacter = '\'',
+        ShouldQuote = args => ConfigurationFunctions.ShouldQuote(args) || args.Field?.IndexOfAny(['\r', '\n']) >= 0
     };
 
     public static string FileName(string module, string? tab, UserTimeOffset offset) =>
