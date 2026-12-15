@@ -19,28 +19,28 @@ public static class AreaSeed
             .ToDictionaryAsync(area => area.Id, cancellationToken);
         var storedByName = stored.Values.ToDictionary(area => area.Name.Trim(), Names);
         var renames = new List<(Area Area, string Name)>();
-        var inserts = new List<Area>();
         var now = clock.UtcNow;
         foreach (var (id, name) in entries)
         {
-            if (stored.TryGetValue(id, out var area))
-            {
-                if (area.Name != name)
-                    renames.Add((area, name));
-            }
-            else if (!storedByName.ContainsKey(name))
-                inserts.Add(new Area { Id = id, Name = name, CreatedAt = now, UpdatedAt = now });
+            if (stored.TryGetValue(id, out var area) && area.Name != name)
+                renames.Add((area, name));
         }
 
         var renamedIds = renames.Select(rename => rename.Area.Id).ToHashSet();
-        foreach (var (_, name) in renames)
+        var finalNames = storedByName.Where(pair => !renamedIds.Contains(pair.Value.Id))
+            .ToDictionary(pair => pair.Key, pair => pair.Value, Names);
+        foreach (var (area, name) in renames)
         {
-            if (storedByName.TryGetValue(name, out var owner) && !renamedIds.Contains(owner.Id))
+            if (finalNames.TryGetValue(name, out var owner))
                 throw Invalid(path, $"name '{name}' is already used by area '{owner.Id}'.");
+            finalNames.Add(name, area);
         }
+        var inserts = entries.Where(entry => !stored.ContainsKey(entry.Id) && !finalNames.ContainsKey(entry.Name))
+            .Select(entry => new Area { Id = entry.Id, Name = entry.Name, CreatedAt = now, UpdatedAt = now }).ToArray();
 
-        // Release names before assigning new ones, including when two entries swap names.
-        if (renames.Any(rename => storedByName.TryGetValue(rename.Name, out var owner) && owner.Id != rename.Area.Id))
+        // Release names before another row reuses them.
+        if (renames.Any(rename => storedByName.TryGetValue(rename.Name, out var owner) && owner.Id != rename.Area.Id)
+            || inserts.Any(area => storedByName.ContainsKey(area.Name)))
         {
             foreach (var (area, _) in renames)
                 area.Name = $"~{area.Id:N}~";

@@ -64,6 +64,30 @@ public sealed class AreaCatalogTests(BackendFixtures fixtures, ITestOutputHelper
         }
     }
 
+    [Fact]
+    public async Task Startup_seed_can_reuse_the_old_name_of_an_area_renamed_in_the_same_file()
+    {
+        var database = fixtures.NewDatabase();
+        var original = await ReadSeedAsync(database);
+        var parking = original.Single(area => area.Name == "Parqueo");
+        var newId = Guid.CreateVersion7();
+        var path = Path.GetTempFileName();
+        try
+        {
+            var file = new[] { new { id = newId, name = "Parqueo" }, new { id = parking.Id, name = "Estacionamiento" } };
+            await File.WriteAllTextAsync(path, JsonSerializer.Serialize(file));
+            var updated = await ReadSeedAsync(database, path);
+            Assert.Equal(original.Length + 1, updated.Length);
+            Assert.Equal(newId, updated.Single(area => area.Name == "Parqueo").Id);
+            Assert.Equal(parking.Id, updated.Single(area => area.Name == "Estacionamiento").Id);
+            Assert.Equal(updated, await ReadSeedAsync(database, path));
+        }
+        finally
+        {
+            File.Delete(path);
+        }
+    }
+
     [Theory]
     [InlineData("""[{ "id": "01a27b6b-0a48-760e-a8e3-0e5f04f24333", "name": "New name" }, { "id": "01a27b6b-0a49-7ed4-b04c-1851c813c26b", "name": " new NAME " }]""",
         "duplicate area name 'new NAME' in entry 2")]
