@@ -24,6 +24,7 @@
   <data name="USER_RESOLUTION_UNAVAILABLE" xml:space="preserve"><value>No fue posible resolver su usuario. Intente de nuevo.</value></data>
   <data name="FORBIDDEN" xml:space="preserve"><value>No tienes permiso para realizar esta acción.</value></data>
   <data name="NOT_FOUND" xml:space="preserve"><value>No se encontró el recurso.</value></data>
+  <data name="OPTION_LIST_NOT_FOUND" xml:space="preserve"><value>No se encontró la lista de opciones.</value></data>
   <data name="CONFLICT" xml:space="preserve"><value>La solicitud entra en conflicto con el estado actual.</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>Ocurrió un error inesperado.</value></data>
   <data name="REQUEST_ERROR" xml:space="preserve"><value>No se pudo procesar la solicitud.</value></data>

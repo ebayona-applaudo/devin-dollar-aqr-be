@@ -24,6 +24,7 @@
   <data name="USER_RESOLUTION_UNAVAILABLE" xml:space="preserve"><value>Your user could not be resolved. Try again.</value></data>
   <data name="FORBIDDEN" xml:space="preserve"><value>You don’t have permission to perform this action.</value></data>
   <data name="NOT_FOUND" xml:space="preserve"><value>The resource was not found.</value></data>
+  <data name="OPTION_LIST_NOT_FOUND" xml:space="preserve"><value>The option list was not found.</value></data>
   <data name="CONFLICT" xml:space="preserve"><value>The request conflicts with the current state.</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>An unexpected error occurred.</value></data>
   <data name="REQUEST_ERROR" xml:space="preserve"><value>The request could not be processed.</value></data>
