@@ -24,7 +24,8 @@ namespace AccessQr.SharedKernel.Persistence.Migrations
             modelBuilder.HasSequence("BackofficeUser", "identifiers")
                 .StartsAt(1001L);
 
-            modelBuilder.HasSequence("Building", "identifiers");
+            modelBuilder.HasSequence("Building", "identifiers")
+                .StartsAt(3L);
 
             modelBuilder.HasSequence("BuildingAdministrator", "identifiers");
 

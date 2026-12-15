@@ -51,6 +51,7 @@ public partial class Program
         app.MapRoleEndpoints();
         app.MapUserEndpoints();
         app.MapVisitFormEndpoints();
+        app.MapBuildingEndpoints();
         app.MapOptionListEndpoints();
         return app;
     }
