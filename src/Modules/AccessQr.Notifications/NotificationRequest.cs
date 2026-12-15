@@ -10,15 +10,13 @@ public sealed record NotificationRequest(NotificationType Type, NotificationReci
 
 public sealed class NotificationRecipient
 {
-    private NotificationRecipient(string? address) => Address = address;
+    private NotificationRecipient(IReadOnlyList<string>? addresses) => Addresses = addresses;
 
-    public string? Address { get; }
+    public string? Address => Addresses is { Count: 1 } ? Addresses[0] : null;
+    public IReadOnlyList<string>? Addresses { get; }
     public static NotificationRecipient SystemAdministrators { get; } = new(null);
-    public static NotificationRecipient Email(string address)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(address);
-        return new NotificationRecipient(address);
-    }
+    public static NotificationRecipient Email(string address) => Emails([address]);
+    public static NotificationRecipient Emails(IEnumerable<string> addresses) => new(addresses.ToArray());
 }
 
 public interface ISystemAdministratorRecipients

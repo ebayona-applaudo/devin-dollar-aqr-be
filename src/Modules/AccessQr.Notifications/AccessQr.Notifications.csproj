@@ -1,7 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <ProjectReference Include="../../AccessQr.CorporateDirectory/AccessQr.CorporateDirectory.csproj" />
     <ProjectReference Include="../../AccessQr.SharedKernel/AccessQr.SharedKernel.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="MailKit" />
+    <PackageReference Include="WolverineFx.EntityFrameworkCore" />
+    <InternalsVisibleTo Include="AccessQr.UnitTests" />
   </ItemGroup>
 </Project>

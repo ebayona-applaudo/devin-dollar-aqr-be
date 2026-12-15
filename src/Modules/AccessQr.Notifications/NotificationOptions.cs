@@ -19,11 +19,17 @@ public sealed class SmtpOptions
 public sealed class NotificationOptions
 {
     public const string Section = "Email";
+    internal static TimeSpan[] DefaultRetryDelays() =>
+        [TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromHours(1), TimeSpan.FromDays(1)];
+
     public string Language { get; init; } = "es";
     public string BackofficeBaseUrl { get; init; } = "";
     public string WebAppBaseUrl { get; init; } = "";
     public Dictionary<NotificationType, bool> EnabledTypes { get; init; } = [];
     public string KeyRingPath { get; init; } = "";
+    public TimeSpan[] RetryDelays { get; set; } = [];
+    public TimeSpan DegradationThreshold { get; init; } = TimeSpan.FromHours(1);
+    public int MaxConcurrency { get; init; } = 3;
 
     internal bool IsEnabled(NotificationType type) => EnabledTypes.GetValueOrDefault(type, true);
 
