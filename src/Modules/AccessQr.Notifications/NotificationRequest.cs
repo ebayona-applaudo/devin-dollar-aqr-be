@@ -19,11 +19,18 @@ public sealed class NotificationRecipient
     public static NotificationRecipient Emails(IEnumerable<string> addresses) => new(addresses.ToArray());
 }
 
+public sealed record SystemAdministratorRecipient(string Email, string GivenName);
+
 public interface ISystemAdministratorRecipients
 {
-    Task<IReadOnlyList<string>> ResolveAsync(ModuleDbContext producer, CancellationToken cancellationToken);
+    Task<IReadOnlyList<SystemAdministratorRecipient>> ResolveAsync(ModuleDbContext producer,
+        CancellationToken cancellationToken);
 }
 
 public sealed record NotificationResult(Guid Id, NotificationStatus Status, string? Reason);
+
+public sealed record PasswordEmailRecipient(Guid UserId, string Email, string FirstName, string LastName);
+
+public sealed record PasswordEmailQueueResult(bool IsEligible, NotificationResult? Notification);
 
 public sealed record InlineQrImage(ReadOnlyMemory<byte> Png, string ContentId, string FileName);

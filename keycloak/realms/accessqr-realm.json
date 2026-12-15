@@ -19,7 +19,7 @@
   ],
   "defaultLocale": "es",
   "accessTokenLifespan": 300,
-  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionIdleTimeout": "${ACCESSQR_SSO_SESSION_IDLE_SECONDS}",
   "ssoSessionMaxLifespan": 28800,
   "actionTokenGeneratedByUserLifespan": 86400,
   "actionTokenGeneratedByAdminLifespan": 604800,

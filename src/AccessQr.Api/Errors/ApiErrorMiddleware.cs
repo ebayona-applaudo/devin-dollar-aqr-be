@@ -3,6 +3,7 @@ using System.Resources;
 using System.Text.Json;
 using AccessQr.IdentityAccess.Permissions;
 using AccessQr.SharedKernel.Errors;
+using AccessQr.SharedKernel.Persistence;
 using FluentValidation;
 
 namespace AccessQr.Api.Errors;
@@ -58,13 +59,14 @@ public sealed class ApiErrorMiddleware(RequestDelegate next, ILogger<ApiErrorMid
         };
         var fields = validation?.Errors
             .Where(failure => !string.IsNullOrWhiteSpace(failure.PropertyName))
-            .Select(failure => JsonNamingPolicy.CamelCase.ConvertName(failure.PropertyName))
-            .Distinct(StringComparer.Ordinal)
-            .Select(field => new ApiFieldError(field, Translate("INVALID_FIELD")))
+            .Select(failure => new ApiFieldError(JsonNamingPolicy.CamelCase.ConvertName(failure.PropertyName),
+                validation is ListValidationException ? failure.ErrorMessage : Translate("INVALID_FIELD")))
+            .DistinctBy(field => field.Field, StringComparer.Ordinal)
             .ToArray() ?? [];
         context.Response.StatusCode = status;
         return context.Response.WriteAsJsonAsync(
-            new ApiError(code, message ?? Translate(code), fields.Length == 1 ? fields[0].Field : null, fields),
+            new ApiError(code, message ?? (validation is ListValidationException ? fields.FirstOrDefault()?.Message : null)
+                ?? Translate(code), fields.Length == 1 ? fields[0].Field : null, fields),
             cancellationToken: context.RequestAborted);
     }
 

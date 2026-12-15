@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="DENIED" xml:space="preserve"><value>You do not have permission to {0}</value></data>
+  <data name="ROLES_ADMINISTRATION:READ" xml:space="preserve"><value>view</value></data>
+  <data name="ROLES_ADMINISTRATION:CREATE" xml:space="preserve"><value>create</value></data>
+  <data name="ROLES_ADMINISTRATION:UPDATE" xml:space="preserve"><value>edit</value></data>
+  <data name="ROLES_ADMINISTRATION:ACTIVATE" xml:space="preserve"><value>activate</value></data>
+  <data name="ROLES_ADMINISTRATION:DEACTIVATE" xml:space="preserve"><value>deactivate</value></data>
+  <data name="ROLES_ADMINISTRATION:ARCHIVE" xml:space="preserve"><value>archive</value></data>
+  <data name="ROLES_ADMINISTRATION:UNARCHIVE" xml:space="preserve"><value>unarchive</value></data>
+  <data name="USERS_ADMINISTRATION:READ" xml:space="preserve"><value>view</value></data>
+  <data name="USERS_ADMINISTRATION:CREATE" xml:space="preserve"><value>create</value></data>
+  <data name="USERS_ADMINISTRATION:UPDATE" xml:space="preserve"><value>edit</value></data>
+  <data name="USERS_ADMINISTRATION:ACTIVATE" xml:space="preserve"><value>activate</value></data>
+  <data name="USERS_ADMINISTRATION:DEACTIVATE" xml:space="preserve"><value>deactivate</value></data>
+  <data name="USERS_ADMINISTRATION:ARCHIVE" xml:space="preserve"><value>archive</value></data>
+  <data name="USERS_ADMINISTRATION:UNARCHIVE" xml:space="preserve"><value>unarchive</value></data>
+  <data name="BUILDING_ADMINS_ADMINISTRATION:READ" xml:space="preserve"><value>view</value></data>
+  <data name="BUILDING_ADMINS_ADMINISTRATION:CREATE" xml:space="preserve"><value>create</value></data>
+  <data name="BUILDING_ADMINS_ADMINISTRATION:UPDATE" xml:space="preserve"><value>edit</value></data>
+  <data name="VISIT_FORM_CONFIGURATION:READ" xml:space="preserve"><value>view the required visit form fields</value></data>
+  <data name="VISIT_FORM_CONFIGURATION:UPDATE" xml:space="preserve"><value>edit the required visit form fields</value></data>
+  <data name="CATALOGS:READ_BUILDINGS" xml:space="preserve"><value>view the building catalog</value></data>
+  <data name="CATALOGS:UPDATE_BUILDINGS" xml:space="preserve"><value>edit the building catalog</value></data>
+  <data name="CATALOGS:READ_HIKCENTRAL_PROFILES" xml:space="preserve"><value>view the HikCentral profile catalog</value></data>
+  <data name="CATALOGS:UPDATE_HIKCENTRAL_PROFILES" xml:space="preserve"><value>edit the HikCentral profile catalog</value></data>
+  <data name="CATALOGS:ASSIGN_AREA_HIKCENTRAL_PROFILES" xml:space="preserve"><value>assign areas to HikCentral profiles</value></data>
+  <data name="HISTORY:READ_LOGIN_HISTORY" xml:space="preserve"><value>view the sign-in history</value></data>
+  <data name="HISTORY:READ_QR_HISTORY" xml:space="preserve"><value>view the QR usage history</value></data>
+  <data name="HISTORY:READ_APPROVAL_HISTORY" xml:space="preserve"><value>view the approval history</value></data>
+</root>

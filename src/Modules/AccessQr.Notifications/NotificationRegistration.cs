@@ -34,6 +34,7 @@ public static class NotificationRegistration
         services.AddScoped<NotificationQueue>();
         services.AddScoped<NotificationService>();
         services.AddScoped<InvitationNotifications>();
+        services.AddScoped<AdminAlertNotifications>();
         services.AddHealthChecks().AddCheck<EmailHealthCheck>("email", failureStatus: HealthStatus.Degraded);
         return services;
     }

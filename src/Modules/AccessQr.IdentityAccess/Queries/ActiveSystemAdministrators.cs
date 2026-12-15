@@ -6,11 +6,13 @@ using Microsoft.EntityFrameworkCore.Storage;
 
 namespace AccessQr.IdentityAccess.Queries;
 
-public sealed class ActiveSystemAdministratorEmails
+public sealed record ActiveSystemAdministrator(string Email, string GivenName);
+
+public sealed class ActiveSystemAdministrators
 {
     private const string RoleName = "Administrador del Sistema";
 
-    public async Task<string[]> ResolveAsync(ModuleDbContext producer, CancellationToken cancellationToken)
+    public async Task<ActiveSystemAdministrator[]> ResolveAsync(ModuleDbContext producer, CancellationToken cancellationToken)
     {
         if (producer is IdentityAccessDbContext identity)
             return await QueryAsync(identity, cancellationToken);
@@ -22,10 +24,10 @@ public sealed class ActiveSystemAdministratorEmails
         return await QueryAsync(db, cancellationToken);
     }
 
-    private static Task<string[]> QueryAsync(IdentityAccessDbContext db, CancellationToken cancellationToken) =>
+    private static Task<ActiveSystemAdministrator[]> QueryAsync(IdentityAccessDbContext db, CancellationToken cancellationToken) =>
         db.Users.Where(user => user.Status == UserStatus.Active
             && user.Roles.Any(link => db.BackofficeRoles.Any(role => role.Id == link.RoleId
                 && role.Status == RoleStatus.Active && role.Name == RoleName)))
-            .Select(user => user.Email)
+            .Select(user => new ActiveSystemAdministrator(user.Email, user.GivenName))
             .ToArrayAsync(cancellationToken);
 }

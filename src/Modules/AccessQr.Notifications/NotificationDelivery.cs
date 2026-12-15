@@ -165,7 +165,7 @@ public sealed class NotificationDelivery
             return false;
         }
 
-        if (DeliveryDecision.IsAlert(notification.Type) || !outage.RaiseAlert(at, _options.DegradationThreshold))
+        if (!DeliveryDecision.CanRaiseServiceAlert(notification.Type) || !outage.RaiseAlert(at, _options.DegradationThreshold))
             return false;
 
         await QueueAlertAsync(db, notification, NotificationType.EmailServiceDegraded, cancellationToken);

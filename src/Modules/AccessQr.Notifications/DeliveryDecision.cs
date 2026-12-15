@@ -5,6 +5,9 @@ internal sealed record DeliveryDecision(NotificationStatus Status, DateTimeOffse
     internal static bool IsAlert(NotificationType type) =>
         type is NotificationType.DeliveryPermanentlyFailed or NotificationType.EmailServiceDegraded;
 
+    internal static bool CanRaiseServiceAlert(NotificationType type) =>
+        !IsAlert(type) && !NotificationTypeCode.IsAdminRunAlert(type);
+
     internal static DeliveryDecision For(NotificationType type, NotificationSendResult result, bool canRetry,
         int attempts, TimeSpan[] delays, DateTimeOffset at)
     {
@@ -15,7 +18,7 @@ internal sealed record DeliveryDecision(NotificationStatus Status, DateTimeOffse
             NotificationSendResult.PermanentFailure when !alert => new(NotificationStatus.Undeliverable, null, false),
             NotificationSendResult.TransientFailure when canRetry && attempts > 0 && attempts <= delays.Length =>
                 new(NotificationStatus.Pending, at + delays[attempts - 1], false),
-            _ => new(NotificationStatus.PermanentlyFailed, null, canRetry && !alert)
+            _ => new(NotificationStatus.PermanentlyFailed, null, canRetry && CanRaiseServiceAlert(type))
         };
     }
 }

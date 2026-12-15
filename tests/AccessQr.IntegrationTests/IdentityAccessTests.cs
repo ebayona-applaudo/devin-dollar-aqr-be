@@ -126,15 +126,17 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
         Assert.Equal("invalid_grant", error.GetProperty("error").GetString());
     }
 
-    [Fact]
-    public async Task Backoffice_refresh_is_refused_after_the_maximum_session_lifespan()
+    [Theory]
+    [InlineData(KeycloakFixture.BackofficeClient)]
+    [InlineData(KeycloakFixture.WebAppClient)]
+    public async Task Refresh_is_refused_after_the_maximum_session_lifespan(string clientId)
     {
         const int shortLifespan = 10;
         using var admin = await Keycloak.CreateAdminClientAsync();
         try
         {
             await UpdateRealmAsync(admin, new { ssoSessionMaxLifespan = shortLifespan });
-            var session = await Keycloak.SignInEmployeeAsync("sysadmin@dollarcity.com");
+            var session = await SignInThroughAsync(clientId);
             Assert.NotNull(session.RefreshToken);
 
             using var http = new HttpClient();
@@ -143,7 +145,7 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
                 using var form = new FormUrlEncodedContent(new Dictionary<string, string>
                 {
                     ["grant_type"] = "refresh_token",
-                    ["client_id"] = KeycloakFixture.BackofficeClient,
+                    ["client_id"] = clientId,
                     ["refresh_token"] = refreshToken
                 });
                 return await http.PostAsync(new Uri(Keycloak.BaseUrl, "realms/accessqr/protocol/openid-connect/token"), form);
@@ -323,8 +325,8 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
         await using var app = await StartBackendAsync(fixtures.NewDatabase());
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
-        var custom = new BackofficeRole("A Test", "", RoleStatus.Active, false);
-        var inactive = new BackofficeRole("Inactive Test", "", RoleStatus.Inactive, false);
+        var custom = new BackofficeRole("A Test", "", RoleStatus.Active, false, DateTimeOffset.UnixEpoch);
+        var inactive = new BackofficeRole("Inactive Test", "", RoleStatus.Inactive, false, DateTimeOffset.UnixEpoch);
         var user = await db.Users.Include(u => u.Roles).SingleAsync(u => u.Email == "dual.role@dollarcity.com");
         var other = await db.Users.SingleAsync(u => u.Email == "no.role@dollarcity.com");
         user.AssignRole(custom);
@@ -362,8 +364,10 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
         Assert.Equal(LimitedPermissions, (await ReadPermissionsAsync(client, token)).Permissions);
     }
 
-    [Fact]
-    public async Task Session_and_permissions_reject_an_expired_access_token()
+    [Theory]
+    [InlineData(KeycloakFixture.BackofficeClient)]
+    [InlineData(KeycloakFixture.WebAppClient)]
+    public async Task Session_and_permissions_reject_an_expired_access_token(string clientId)
     {
         const int shortLifespan = 10;
         await using var app = await StartBackendAsync(fixtures.NewDatabase());
@@ -372,7 +376,7 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
         try
         {
             await UpdateRealmAsync(admin, new { accessTokenLifespan = shortLifespan });
-            var token = (await Keycloak.SignInEmployeeAsync("sysadmin@dollarcity.com")).Token;
+            var token = (await SignInThroughAsync(clientId)).Token;
             var claims = KeycloakFixture.Claims(token);
             var expiry = claims.GetProperty("exp").GetInt64();
             Assert.Equal(shortLifespan, expiry - claims.GetProperty("iat").GetInt64());
@@ -637,6 +641,12 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
             delete.EnsureSuccessStatusCode();
         }
     }
+
+    private Task<SignInAttempt> SignInThroughAsync(string clientId) =>
+        clientId == KeycloakFixture.WebAppClient
+            ? Keycloak.SignInAsync("tenant.admin@example.com", Keycloak.TenantAdminPassword,
+                Keycloak.TenantAdminOtpSecret, clientId: clientId)
+            : Keycloak.SignInEmployeeAsync("sysadmin@dollarcity.com", clientId: clientId);
 
     private Task<WebApplication> StartBackendAsync(string connectionString) =>
         BackendHost.StartAsync(connectionString, settings: new Dictionary<string, string?>

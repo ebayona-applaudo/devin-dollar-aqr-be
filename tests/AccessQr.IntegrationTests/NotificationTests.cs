@@ -3,7 +3,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AccessQr.Audit.Persistence;
 using AccessQr.CorporateDirectory;
 using AccessQr.CorporateDirectory.Fake;
@@ -28,10 +30,23 @@ using Xunit.Abstractions;
 namespace AccessQr.IntegrationTests;
 
 [Collection(BackendCollection.Name)]
-public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelper output)
+public sealed partial class NotificationTests(BackendFixtures fixtures, ITestOutputHelper output)
 {
     private const string Sender = "notifications@example.test";
     private static readonly DateTimeOffset Timestamp = new(2026, 12, 10, 3, 30, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task Six_admin_alert_templates_are_seeded_as_version_one()
+    {
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings());
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        var templates = await db.Templates.Where(item => item.Version == 1 && item.Author == "Equipo AccessQR")
+            .ToListAsync();
+        Assert.Subset(templates.Select(item => item.Type.ToString()).ToHashSet(),
+            new HashSet<string> { "BUILDING_ADMIN_DISABLED_AD", "BUILDING_ADMIN_PRINCIPAL_MISSING", "APPROVER_DISABLED_AD",
+                "DIRECTORY_RUN_ABORTED", "QR_GENERATION_FAILED", "HIKCENTRAL_PROFILE_SYNC_RESULT" });
+    }
 
     [Theory]
     [InlineData(RequestResolutionStatus.Approved, NotificationType.REQUEST_APPROVED, "aprobada", "dc.host@dollarcity.com")]
@@ -227,6 +242,138 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
     }
 
     [Fact]
+    public async Task Password_reset_uses_seeded_template_and_never_persists_the_link_in_history()
+    {
+        var connection = fixtures.NewDatabase();
+        var recipient = new PasswordEmailRecipient(Guid.NewGuid(), NewAddress(), "Ana", "Pérez");
+        var command = new QueueTestPasswordEmail(recipient, Timestamp.AddDays(1), OffsetHours: -6);
+        Guid id;
+        await using (var first = await BackendHost.StartAsync(connection, settings: Settings()))
+        {
+            Assert.IsType<EndpointCollection>(first.Services.GetRequiredService<IWolverineRuntime>().Endpoints)
+                .LatchAllReceivers();
+            await using var scope = first.Services.CreateAsyncScope();
+            await using var secondScope = first.Services.CreateAsyncScope();
+            var results = await Task.WhenAll(
+                scope.ServiceProvider.GetRequiredService<IMessageBus>().InvokeAsync<PasswordEmailQueueResult>(command),
+                secondScope.ServiceProvider.GetRequiredService<IMessageBus>().InvokeAsync<PasswordEmailQueueResult>(command));
+            Assert.All(results, result => Assert.True(result.IsEligible));
+            id = Assert.IsType<NotificationResult>(results[0].Notification).Id;
+            Assert.Equal(id, results[1].Notification?.Id);
+
+            var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+            var pending = await db.Notifications.AsNoTracking().SingleAsync();
+            Assert.Equal(NotificationType.PASSWORD_RESET, pending.Type);
+            Assert.Equal(NotificationStatus.Pending, pending.Status);
+            var encrypted = Assert.IsType<string>(db.Entry(pending).Property("ProtectedData").CurrentValue);
+            Assert.DoesNotContain(QueueTestPasswordEmail.ResetLink, encrypted);
+            Assert.Empty(await FindMailAsync(recipient.Email));
+            await first.StopAsync();
+        }
+
+        await using var restarted = await BackendHost.StartAsync(connection, settings: Settings());
+        await using var restartedScope = restarted.Services.CreateAsyncScope();
+        var services = restartedScope.ServiceProvider;
+        var restartedDb = services.GetRequiredService<NotificationsDbContext>();
+        await WaitUntilAsync(async () => await ReadStatusAsync(restartedDb, id) == NotificationStatus.Sent);
+        var replay = await services.GetRequiredService<IMessageBus>().InvokeAsync<PasswordEmailQueueResult>(command);
+        Assert.Equal(id, replay.Notification?.Id);
+
+        var received = await AssertMailAsync(recipient.Email, "Cambio de contraseña – Access QR");
+        var html = received.GetProperty("HTML").GetString()!;
+        Assert.Contains($"Hola, Ana {HtmlEncoder.Default.Encode(recipient.LastName)}.", html);
+        Assert.Contains("vence el 10/12/2026 21:30", html);
+        var encodedLink = HtmlEncoder.Default.Encode(QueueTestPasswordEmail.ResetLink);
+        Assert.Equal(encodedLink, Assert.Single(Regex.Matches(html, "href=\"([^\"]+)\"")).Groups[1].Value);
+        Assert.Contains($">{encodedLink}</p>", html);
+        Assert.DoesNotContain("contraseña temporal", html, StringComparison.OrdinalIgnoreCase);
+
+        var notification = await restartedDb.Notifications.AsNoTracking().SingleAsync();
+        Assert.Null(restartedDb.Entry(notification).Property("ProtectedData").CurrentValue);
+        var template = await restartedDb.Templates.SingleAsync(t => t.Id == notification.TemplateId);
+        Assert.Equal(1, template.Version);
+        Assert.Equal("Equipo AccessQR", template.Author);
+        var attempt = await restartedDb.Attempts.SingleAsync();
+        Assert.Equal(id, attempt.NotificationId);
+        Assert.Equal(NotificationType.PASSWORD_RESET, attempt.Type);
+        Assert.Equal(template.Version, attempt.TemplateVersion);
+        Assert.Equal("Sent", attempt.Result);
+        Assert.DoesNotContain(QueueTestPasswordEmail.ResetLink, JsonSerializer.Serialize(attempt));
+        var audits = await services.GetRequiredService<AuditDbContext>().Set<AuditRecord>()
+            .Where(record => record.EntityId == id.ToString()).OrderBy(record => record.OccurredAtUtc).ToListAsync();
+        Assert.Equal(["NOTIFICATION_ENQUEUED", "NOTIFICATION_SENT"], audits.Select(record => record.Action));
+        Assert.All(audits, record =>
+        {
+            Assert.DoesNotContain(QueueTestPasswordEmail.ResetLink, JsonSerializer.Serialize(record));
+            using var details = JsonDocument.Parse(record.AfterJson!);
+            Assert.Equal("PASSWORD_RESET", details.RootElement.GetProperty("Type").GetString());
+            Assert.Equal(1, details.RootElement.GetProperty("TemplateVersion").GetInt32());
+        });
+        output.WriteLine($"Mailpit: From={Sender}; Subject={received.GetProperty("Subject")}; link present; expiry=10/12/2026 21:30; messages=1");
+        output.WriteLine($"SQL Server: Type={notification.Type}; Status={notification.Status}; Version={template.Version}; pending data encrypted, sent payload erased, attempts and audit contain no link");
+    }
+
+    [Theory]
+    [InlineData(-6, "09:00")]
+    [InlineData(null, "09:00")]
+    [InlineData(0, "15:00")]
+    public async Task Password_confirmation_shows_change_time_and_only_links_to_the_webapp(int? offset, string time)
+    {
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings());
+        await using var scope = app.Services.CreateAsyncScope();
+        var recipient = new PasswordEmailRecipient(Guid.NewGuid(), NewAddress(), "Ana", "Pérez");
+        var command = new QueueTestPasswordEmail(recipient, Timestamp.AddHours(11.5), offset, Reset: false);
+        var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+        var result = await bus.InvokeAsync<PasswordEmailQueueResult>(command);
+        Assert.True(result.IsEligible);
+        var id = Assert.IsType<NotificationResult>(result.Notification).Id;
+        var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        await WaitUntilAsync(async () => await ReadStatusAsync(db, id) == NotificationStatus.Sent);
+        var replay = await bus.InvokeAsync<PasswordEmailQueueResult>(command);
+        Assert.Equal(id, replay.Notification?.Id);
+
+        var received = await AssertMailAsync(recipient.Email, "Confirmación de cambio de contraseña – Access QR");
+        var html = received.GetProperty("HTML").GetString()!;
+        Assert.Contains($"({recipient.Email}) se cambió el 10/12/2026 {time}", html);
+        Assert.Equal("https://web.example.test", Assert.Single(Regex.Matches(html, "href=\"([^\"]+)\"")).Groups[1].Value);
+        Assert.DoesNotContain(QueueTestPasswordEmail.ResetLink, html);
+        var attempt = await db.Attempts.SingleAsync(a => a.NotificationId == id);
+        Assert.Equal(NotificationType.PASSWORD_CHANGED, attempt.Type);
+        Assert.Equal(1, attempt.TemplateVersion);
+        output.WriteLine($"Mailpit: From={Sender}; Subject={received.GetProperty("Subject")}; changed=10/12/2026 {time}; offset={offset?.ToString() ?? "absent"}; WebApp link only; messages=1");
+    }
+
+    [Fact]
+    public async Task Password_emails_are_not_created_for_corporate_recipients_or_after_rollback()
+    {
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings());
+        await using var scope = app.Services.CreateAsyncScope();
+        var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+        foreach (var domain in new[] { "DoLlArCiTy.CoM", "camco.com.sv" })
+        {
+            var recipient = new PasswordEmailRecipient(Guid.NewGuid(), $"dc.host@{domain}", "Ana", "Pérez");
+            foreach (var reset in new[] { true, false })
+            {
+                var result = await bus.InvokeAsync<PasswordEmailQueueResult>(
+                    new QueueTestPasswordEmail(recipient, Timestamp, Reset: reset));
+                Assert.False(result.IsEligible);
+                Assert.Null(result.Notification);
+            }
+            Assert.Empty(await FindMailAsync(recipient.Email));
+        }
+
+        var external = new PasswordEmailRecipient(Guid.NewGuid(), NewAddress(), "Ana", "Pérez");
+        await Assert.ThrowsAsync<InvalidOperationException>(() => bus.InvokeAsync<PasswordEmailQueueResult>(
+            new QueueTestPasswordEmail(external, Timestamp, RollBack: true)));
+        var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        Assert.Empty(await db.Notifications.ToListAsync());
+        Assert.Empty(await db.Attempts.ToListAsync());
+        Assert.Empty(await db.Set<AuditRecord>().Where(record => record.EntityType == "NOTIFICATION").ToListAsync());
+        Assert.Empty(await FindMailAsync(external.Email));
+        output.WriteLine("SQL Server and Mailpit: no notifications for either corporate domain and none after rollback");
+    }
+
+    [Fact]
     public async Task Business_commit_sends_the_rendered_version_and_records_one_attempt_even_when_dispatched_again()
     {
         await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings());
@@ -319,7 +466,7 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
         NotificationStatus status, string reason, string action)
     {
         var settings = Settings();
-        settings["Email:EnabledTypes:QrGenerationFailed"] = enabled.ToString();
+        settings["Email:EnabledTypes:VisitorQrCode"] = enabled.ToString();
         await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: settings);
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
@@ -823,13 +970,13 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
                     new("Sala", ["Fuera de horario autorizado"], null)],
             -6);
 
-    private static NotificationRequest Request(NotificationType type = NotificationType.QrGenerationFailed, int? offset = null) =>
+    private static NotificationRequest Request(NotificationType type = NotificationType.VisitorQrCode, int? offset = null) =>
         new(type, NotificationRecipient.Email(NewAddress()), JsonSerializer.SerializeToElement(new
         {
             name = "Ana", date = Timestamp, activationLink = "https://web.example.test/activate?token=not-for-history"
         }), new NotificationTrigger("operator", "test-event", "notification-test"), offset);
 
-    private static async Task SeedTemplateAsync(NotificationsDbContext db, NotificationType type = NotificationType.QrGenerationFailed,
+    private static async Task SeedTemplateAsync(NotificationsDbContext db, NotificationType type = NotificationType.VisitorQrCode,
         int version = 1)
     {
         db.Templates.Add(new NotificationTemplate(type, version, $"Visita v{version} para {{{{name}}}}",

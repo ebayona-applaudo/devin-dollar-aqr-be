@@ -110,6 +110,7 @@ public sealed class NotificationRetryTests
     [InlineData(NotificationType.REQUEST_APPROVED, true)]
     [InlineData(NotificationType.DeliveryPermanentlyFailed, false)]
     [InlineData(NotificationType.EmailServiceDegraded, false)]
+    [InlineData(NotificationType.DIRECTORY_RUN_ABORTED, false)]
     public void Smtp_4xx_retries_from_each_failure_then_alerts_only_for_non_service_alerts(NotificationType type, bool alert)
     {
         var temporary = SmtpNotificationSender.Rejection((SmtpStatusCode)450);

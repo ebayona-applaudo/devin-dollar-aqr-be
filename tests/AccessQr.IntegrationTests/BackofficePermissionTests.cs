@@ -56,6 +56,8 @@ public sealed class BackofficePermissionTests(BackendFixtures fixtures, ITestOut
         Assert.Equal(0, Volatile.Read(ref handled));
         var record = await AssertAuditAsync(db, limited.Id, "POST", CreateRoute, CreateUser);
         Assert.InRange(record.OccurredAtUtc, requestedAt, DateTimeOffset.UtcNow);
+        using var deniedInEnglish = await SendAsync(client, HttpMethod.Post, CreateRoute, limited.Email, "{", "en");
+        await AssertDeniedAsync(deniedInEnglish, "You do not have permission to create");
 
         using var allowed = await SendAsync(client, HttpMethod.Post, CreateRoute, admin.Email, """{"name":"Example"}""");
         Assert.Equal(HttpStatusCode.OK, allowed.StatusCode);
@@ -82,7 +84,7 @@ public sealed class BackofficePermissionTests(BackendFixtures fixtures, ITestOut
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
-        var custom = new BackofficeRole("U02.2 test role", "", RoleStatus.Active, false);
+        var custom = new BackofficeRole("U02.2 test role", "", RoleStatus.Active, false, DateTimeOffset.UnixEpoch);
         var tester = await db.Users.SingleAsync(user => user.Email == "no.role@dollarcity.com");
         var inactive = await db.Users.SingleAsync(user => user.Email == "inactive.user@dollarcity.com");
         var limited = await db.Users.SingleAsync(user => user.Email == "bo.limited@dollarcity.com");
@@ -183,6 +185,11 @@ public sealed class BackofficePermissionTests(BackendFixtures fixtures, ITestOut
         using var revoked = await client.GetAsync(OverrideRoute);
         await AssertDeniedAsync(revoked, $"No tiene permisos para {buildings.Label}");
         await AssertAuditAsync(db, limited.Id, "GET", OverrideRoute, ReadBuildings);
+        using var revokedInEnglish = new HttpRequestMessage(HttpMethod.Get, OverrideRoute);
+        revokedInEnglish.Headers.AcceptLanguage.Add(new StringWithQualityHeaderValue("en"));
+        using var englishDenial = await client.SendAsync(revokedInEnglish);
+        await AssertDeniedAsync(englishDenial, "You do not have permission to view the building catalog");
+        output.WriteLine($"Accept-Language: en -> {await englishDenial.Content.ReadAsStringAsync()}");
         output.WriteLine($"After revoke and eviction: GET {PermissionsRoute} -> [{string.Join(", ", refreshed.Permissions)}]");
         output.WriteLine($"Same session: GET {OverrideRoute} -> {(int)revoked.StatusCode} {await revoked.Content.ReadAsStringAsync()}");
 
@@ -208,11 +215,13 @@ public sealed class BackofficePermissionTests(BackendFixtures fixtures, ITestOut
         }, useTestServer: false, mapEndpoints: mapEndpoints);
 
     private async Task<HttpResponseMessage> SendAsync(HttpClient client, HttpMethod method, string path,
-        string email, string? body = null)
+        string email, string? body = null, string? language = null)
     {
         var token = (await fixtures.Keycloak.SignInEmployeeAsync(email)).Token;
         using var request = new HttpRequestMessage(method, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        if (language is not null)
+            request.Headers.AcceptLanguage.Add(new StringWithQualityHeaderValue(language));
         if (body is not null)
             request.Content = new StringContent(body, Encoding.UTF8, "application/json");
         return await client.SendAsync(request);

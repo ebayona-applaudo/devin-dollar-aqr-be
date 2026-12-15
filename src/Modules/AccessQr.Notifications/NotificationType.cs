@@ -8,14 +8,14 @@ public enum NotificationType
     BUILDING_ADMIN_DISABLED_AD,
     BUILDING_ADMIN_PRINCIPAL_MISSING,
     APPROVER_DISABLED_AD,
-    DirectoryJobAborted,
+    DIRECTORY_RUN_ABORTED,
     REQUEST_APPROVED,
     REQUEST_REJECTED,
     VisitorQrCode,
-    QrGenerationFailed,
-    PasswordReset,
-    PasswordChangeConfirmation,
-    HikCentralProfileMonitoringResult,
+    QR_GENERATION_FAILED,
+    PASSWORD_RESET,
+    PASSWORD_CHANGED,
+    HIKCENTRAL_PROFILE_SYNC_RESULT,
     DeliveryPermanentlyFailed,
     EmailServiceDegraded
 }
@@ -39,8 +39,16 @@ internal static class NotificationTypeCode
         BuildingAdministratorInvitation => NotificationType.BuildingAdministratorInvitation,
         TenantAdministratorInvitation => NotificationType.TenantAdministratorInvitation,
         ExternalHostInvitation => NotificationType.ExternalHostInvitation,
+        "DirectoryJobAborted" => NotificationType.DIRECTORY_RUN_ABORTED,
+        "QrGenerationFailed" => NotificationType.QR_GENERATION_FAILED,
+        "HikCentralProfileMonitoringResult" => NotificationType.HIKCENTRAL_PROFILE_SYNC_RESULT,
         _ => Enum.Parse<NotificationType>(code)
     };
+
+    internal static bool IsAdminRunAlert(NotificationType type) => type is
+        NotificationType.BUILDING_ADMIN_DISABLED_AD or NotificationType.BUILDING_ADMIN_PRINCIPAL_MISSING
+        or NotificationType.APPROVER_DISABLED_AD or NotificationType.DIRECTORY_RUN_ABORTED
+        or NotificationType.QR_GENERATION_FAILED or NotificationType.HIKCENTRAL_PROFILE_SYNC_RESULT;
 }
 
 public enum NotificationStatus

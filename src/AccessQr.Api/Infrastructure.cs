@@ -131,7 +131,7 @@ public static class Infrastructure
         builder.Services.AddModuleDbContext<VisitsDbContext>(connectionString, VisitsDbContext.Schema);
         builder.Services.AddModuleDbContext<CredentialsDbContext>(connectionString, CredentialsDbContext.Schema);
         builder.Services.AddModuleDbContext<NotificationsDbContext>(connectionString, NotificationsDbContext.Schema);
-        builder.Services.AddScoped<ActiveSystemAdministratorEmails>();
+        builder.Services.AddScoped<ActiveSystemAdministrators>();
         builder.Services.AddScoped<ISystemAdministratorRecipients, SystemAdministratorRecipients>();
         builder.Services.AddNotifications(builder.Configuration);
         builder.EnrichSqlServerDbContext<AuditDbContext>(settings => settings.DisableRetry = true);
@@ -197,6 +197,7 @@ public static class Infrastructure
         await using var scope = services.CreateAsyncScope();
         await seed.ApplyAsync(scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>(),
             scope.ServiceProvider.GetRequiredService<IBusinessCodeGenerator>(),
-            scope.ServiceProvider.GetRequiredService<IAuditWriter>(), cancellationToken);
+            scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
+            scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
     }
 }
