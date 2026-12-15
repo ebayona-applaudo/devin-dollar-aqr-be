@@ -64,6 +64,46 @@ namespace AccessQr.Catalogs.Persistence.Migrations
                 table: "VisitFormFields",
                 columns: new[] { "ConfigurationId", "Key" },
                 unique: true);
+
+            var configurationId = new Guid("01a2776b-a8d0-7dd6-a836-52194aa30000");
+            migrationBuilder.InsertData(
+                schema: "catalogs",
+                table: "VisitFormConfigurations",
+                columns: ["Id", "Version", "UpdatedAt"],
+                values: [configurationId, 1, new DateTimeOffset(2026, 12, 15, 1, 57, 54, TimeSpan.Zero)]);
+
+            InsertFields("BASIC", 1,
+                ("firstName", "Nombres", true),
+                ("lastName", "Apellidos", true),
+                ("documentType", "Tipo de documento", false),
+                ("documentNumber", "Número de documento", false),
+                ("mobilePhone", "Celular", false),
+                ("email", "Correo electrónico", false),
+                ("company", "Empresa / Entidad", false),
+                ("comment", "Comentario / Nota", false));
+            InsertFields("VISIT_DETAILS", 9,
+                ("host", "Anfitrión", true),
+                ("visitReason", "Motivo de visita", true),
+                ("validity", "Vigencia", true),
+                ("usageCount", "Cantidad de usos", false),
+                ("parkingRequired", "Parqueo requerido", false),
+                ("specialAccessRequired", "Acceso especial requerido", false),
+                ("attachments", "Archivos adjuntos", false));
+
+            void InsertFields(string section, int firstId, params (string Key, string Name, bool Locked)[] fields)
+            {
+                for (var index = 0; index < fields.Length; index++)
+                {
+                    var (key, name, locked) = fields[index];
+                    migrationBuilder.InsertData(
+                        schema: "catalogs",
+                        table: "VisitFormFields",
+                        columns: ["Id", "ConfigurationId", "Section", "Key", "Name", "Predefined", "Locked", "Enabled",
+                            "Required", "Order"],
+                        values: [new Guid($"01a2776b-a8d0-7dd6-a836-52194aa3{firstId + index:x4}"), configurationId,
+                            section, key, name, true, locked, true, locked, index + 1]);
+                }
+            }
         }
 
         /// <inheritdoc />

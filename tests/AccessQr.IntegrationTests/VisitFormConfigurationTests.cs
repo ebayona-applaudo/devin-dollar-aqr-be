@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using AccessQr.Api;
 using AccessQr.Catalogs.Commands;
 using AccessQr.Catalogs.Persistence;
 using AccessQr.Catalogs.Queries;
@@ -23,6 +24,19 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
     private const string Admin = "sysadmin@dollarcity.com";
     private const string Limited = "bo.limited@dollarcity.com";
     private const string Updated = "VISIT_FORM_CONFIGURATION_UPDATED";
+
+    [Fact]
+    public async Task Catalogs_migrations_initialize_the_form_without_the_development_seed()
+    {
+        var options = new DbContextOptionsBuilder<CatalogsDbContext>();
+        options.UseModuleSqlServer<CatalogsDbContext>(fixtures.NewDatabase(), CatalogsDbContext.Schema);
+        await using var db = new CatalogsDbContext(options.Options);
+        await db.Database.MigrateAsync();
+
+        var form = await new GetVisitFormConfiguration(db).HandleAsync(CancellationToken.None);
+        Assert.Equal(1, form.Version);
+        Assert.Equal(15, form.Sections.Sum(section => section.Fields.Length));
+    }
 
     [Fact]
     public async Task Reads_seed_and_persists_only_real_changes_with_one_audit()
