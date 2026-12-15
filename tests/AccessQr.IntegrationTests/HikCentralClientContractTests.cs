@@ -2,9 +2,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AccessQr.Api.HikCentral;
+using AccessQr.Catalogs.Persistence;
 using AccessQr.SharedKernel.HikCentral;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -18,6 +20,29 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
     private const string Start = "2021-05-09T15:00:00+08:00";
     private const string End = "2021-05-14T15:00:00+08:00";
     private const string Remark = "SOL-2026-001 visitor 1";
+
+    [Fact]
+    public async Task Catalog_migration_seed_matches_the_mock_visitor_access_levels()
+    {
+        await using var backend = await BackendHost.StartAsync(fixtures.NewDatabase());
+        await using var scope = backend.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        var profiles = await db.HikCentralProfiles.OrderBy(profile => profile.HikCentralId).ToArrayAsync();
+
+        await using var app = await StartClientHostAsync(fixtures.MockBaseUrl);
+        var client = app.Services.GetRequiredService<IHikCentralClient>();
+        var levels = Success(await client.ListAccessLevelsAsync(new(1, 10, 2)));
+        Assert.Equal(5, profiles.Length);
+        foreach (var profile in profiles)
+        {
+            var level = Assert.Single(levels.List, row => row.PrivilegeGroupId == profile.HikCentralId);
+            Assert.Equal(level.PrivilegeGroupName, profile.Name);
+            Assert.Equal(level.Description, profile.Description);
+            var schedule = level.TimeSchedule?.Name;
+            Assert.Equal(string.IsNullOrWhiteSpace(schedule) ? "N/A" : schedule, profile.SchedulesText);
+            Assert.Equal(level.ElementList?.Count ?? 0, profile.ElementCount);
+        }
+    }
 
     [Fact]
     public async Task Signed_port_round_trips_all_seven_operations()

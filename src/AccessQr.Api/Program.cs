@@ -47,6 +47,7 @@ public partial class Program
         app.MapPermissionEndpoints();
         app.MapRoleEndpoints();
         app.MapVisitFormEndpoints();
+        app.MapHikCentralProfileEndpoints();
         return app;
     }
 }

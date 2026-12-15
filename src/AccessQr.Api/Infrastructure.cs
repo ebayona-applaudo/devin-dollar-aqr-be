@@ -136,6 +136,7 @@ public static class Infrastructure
         builder.Services.AddModuleDbContext<IdentityAccessDbContext>(connectionString, IdentityAccessDbContext.Schema);
         builder.Services.AddModuleDbContext<CatalogsDbContext>(connectionString, CatalogsDbContext.Schema);
         builder.Services.AddScoped<GetVisitFormConfiguration>();
+        builder.Services.AddScoped<ListHikCentralProfiles>();
         builder.Services.AddScoped<SaveVisitFormConfiguration>();
         builder.Services.AddModuleDbContext<PeopleDbContext>(connectionString, PeopleDbContext.Schema);
         builder.Services.AddModuleDbContext<VisitsDbContext>(connectionString, VisitsDbContext.Schema);

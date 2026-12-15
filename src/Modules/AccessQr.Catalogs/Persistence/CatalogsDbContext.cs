@@ -10,6 +10,9 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
     public const string Schema = "catalogs";
 
     public DbSet<VisitFormConfiguration> VisitFormConfigurations => Set<VisitFormConfiguration>();
+    public DbSet<HikCentralProfile> HikCentralProfiles => Set<HikCentralProfile>();
+    public DbSet<HikCentralExemptProfileName> HikCentralExemptProfileNames => Set<HikCentralExemptProfileName>();
+    public DbSet<HikCentralProfileSyncRun> HikCentralProfileSyncRuns => Set<HikCentralProfileSyncRun>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -24,5 +27,31 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
         field.Property(row => row.Name).HasMaxLength(200);
         field.Property(row => row.Type).HasMaxLength(50);
         field.HasIndex(row => new { row.ConfigurationId, row.Key }).IsUnique();
+
+        var profile = modelBuilder.Entity<HikCentralProfile>();
+        profile.Property(row => row.HikCentralId).HasMaxLength(64);
+        profile.HasIndex(row => row.HikCentralId).IsUnique();
+        profile.Property(row => row.Name).HasMaxLength(32);
+        profile.Property(row => row.Description).HasMaxLength(128);
+        profile.Property(row => row.SyncState).HasMaxLength(24).HasConversion(
+            state => state == HikCentralProfileSyncState.Active ? "ACTIVE" : "DELETED_IN_HIKCENTRAL",
+            state => state == "ACTIVE" ? HikCentralProfileSyncState.Active : HikCentralProfileSyncState.DeletedInHikCentral);
+        profile.HasIndex(row => new { row.SyncState, row.Name });
+
+        var exemptName = modelBuilder.Entity<HikCentralExemptProfileName>();
+        exemptName.Property(row => row.Name).HasMaxLength(32).UseCollation("Latin1_General_100_CI_AS");
+        exemptName.HasIndex(row => row.Name).IsUnique();
+
+        var syncRun = modelBuilder.Entity<HikCentralProfileSyncRun>();
+        syncRun.Property(row => row.Origin).HasMaxLength(9).HasConversion(
+            origin => origin == HikCentralSyncOrigin.Manual ? "MANUAL" : "SCHEDULED",
+            origin => origin == "MANUAL" ? HikCentralSyncOrigin.Manual : HikCentralSyncOrigin.Scheduled);
+        syncRun.Property(row => row.Result).HasMaxLength(7).HasConversion(
+            result => result == HikCentralSyncResult.Success ? "SUCCESS" : "ERROR",
+            result => result == "SUCCESS" ? HikCentralSyncResult.Success : HikCentralSyncResult.Error);
+        syncRun.Property(row => row.ActorEmail).HasMaxLength(256);
+        syncRun.Property(row => row.OriginIp).HasMaxLength(45);
+        syncRun.Property(row => row.ErrorCode).HasMaxLength(128);
+        syncRun.HasIndex(row => new { row.Result, row.EndedAt });
     }
 }
