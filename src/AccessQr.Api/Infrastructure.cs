@@ -140,6 +140,7 @@ public static class Infrastructure
         builder.Services.AddModuleDbContext<IdentityAccessDbContext>(connectionString, IdentityAccessDbContext.Schema);
         builder.Services.AddModuleDbContext<CatalogsDbContext>(connectionString, CatalogsDbContext.Schema);
         builder.Services.AddScoped<GetVisitFormConfiguration>();
+        builder.Services.AddScoped<ListHikCentralProfiles>();
         builder.Services.AddScoped<GetActiveRejectionReasons>();
         builder.Services.AddScoped<SaveVisitFormConfiguration>();
         builder.Services.AddModuleDbContext<PeopleDbContext>(connectionString, PeopleDbContext.Schema);
@@ -215,6 +216,14 @@ public static class Infrastructure
             scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
         await BuildingSeed.ApplyAsync(scope.ServiceProvider.GetRequiredService<CatalogsDbContext>(),
+            scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
+            scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
+    }
+
+    internal static async Task SeedDevelopmentCatalogAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        await HikCentralDevelopmentSeed.ApplyAsync(scope.ServiceProvider.GetRequiredService<CatalogsDbContext>(),
             scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
     }

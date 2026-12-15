@@ -2,9 +2,14 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AccessQr.Api.HikCentral;
+using AccessQr.Catalogs.Domain;
+using AccessQr.Catalogs.Persistence;
+using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.HikCentral;
+using AccessQr.SharedKernel.Time;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -18,6 +23,45 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
     private const string Start = "2021-05-09T15:00:00+08:00";
     private const string End = "2021-05-14T15:00:00+08:00";
     private const string Remark = "SOL-2026-001 visitor 1";
+
+    [Fact]
+    public async Task Catalog_development_seed_matches_the_mock_visitor_access_levels()
+    {
+        await using var backend = await BackendHost.StartAsync(fixtures.NewDatabase());
+        await using var scope = backend.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        Assert.Empty(await db.HikCentralProfiles.ToArrayAsync());
+        Assert.Equal(new[] { "Molinete", "Pluma" },
+            await db.HikCentralExemptProfileNames.OrderBy(row => row.Name).Select(row => row.Name).ToArrayAsync());
+        var clock = scope.ServiceProvider.GetRequiredService<IUtcClock>();
+        var audit = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
+        await HikCentralDevelopmentSeed.ApplyAsync(db, audit, clock);
+        await HikCentralDevelopmentSeed.ApplyAsync(db, audit, clock);
+        var profiles = await db.HikCentralProfiles.OrderBy(profile => profile.HikCentralId).ToArrayAsync();
+        var seedRecords = await db.Set<AuditRecord>().Where(record => record.EntityType == nameof(HikCentralProfile))
+            .ToArrayAsync();
+        Assert.Equal(5, seedRecords.Length);
+
+        await using var app = await StartClientHostAsync(fixtures.MockBaseUrl);
+        var client = app.Services.GetRequiredService<IHikCentralClient>();
+        var levels = Success(await client.ListAccessLevelsAsync(new(1, 10, 2)));
+        Assert.Equal(5, profiles.Length);
+        foreach (var profile in profiles)
+        {
+            var record = Assert.Single(seedRecords, row => row.EntityId == profile.Id.ToString());
+            Assert.Equal("seed", record.Action);
+            Assert.Equal(AuditChange.SystemActor, record.Actor);
+            Assert.Null(record.BeforeJson);
+            using var after = JsonDocument.Parse(record.AfterJson!);
+            Assert.Equal(profile.HikCentralId, after.RootElement.GetProperty("hikCentralId").GetString());
+            var level = Assert.Single(levels.List, row => row.PrivilegeGroupId == profile.HikCentralId);
+            Assert.Equal(level.PrivilegeGroupName, profile.Name);
+            Assert.Equal(level.Description, profile.Description);
+            var schedule = level.TimeSchedule?.Name;
+            Assert.Equal(string.IsNullOrWhiteSpace(schedule) ? "N/A" : schedule, profile.SchedulesText);
+            Assert.Equal(level.ElementList?.Count ?? 0, profile.ElementCount);
+        }
+    }
 
     [Fact]
     public async Task Signed_port_round_trips_all_seven_operations()
