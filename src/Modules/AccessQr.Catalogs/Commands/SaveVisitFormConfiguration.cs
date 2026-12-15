@@ -7,8 +7,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AccessQr.Catalogs.Commands;
 
-public sealed record VisitFormSaveRequest(int? Version, VisitFormFieldUpdate?[]? Fields);
+public sealed record VisitFormSaveRequest(int? Version, VisitFormFieldUpdate?[]? Fields,
+    VisitFormRejectionReasonUpdate?[]? RejectionReasons);
 public sealed record VisitFormFieldUpdate(string? Key, bool? Enabled, bool? Required);
+public sealed record VisitFormRejectionReasonUpdate(Guid? Id, bool? Active);
 public sealed record VisitFormIssue(string Field, string Code);
 public sealed record VisitFormSaveResult(VisitFormResult? Value, IReadOnlyList<VisitFormIssue> Issues,
     bool Conflict = false);
@@ -21,6 +23,8 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
         string? ipAddress, string correlationId, CancellationToken cancellationToken)
     {
         var configuration = await db.VisitFormConfigurations.Include(row => row.Fields).SingleAsync(cancellationToken);
+        var reasons = await db.RejectionReasons.OrderBy(reason => reason.Order)
+            .ToDictionaryAsync(reason => reason.Id, cancellationToken);
         var predefined = configuration.Fields.Where(field => field.Predefined)
             .ToDictionary(field => field.Key, StringComparer.Ordinal);
         var updates = new Dictionary<string, VisitFormFieldUpdate>(StringComparer.Ordinal);
@@ -42,14 +46,25 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
         }
         foreach (var key in predefined.Keys.Where(key => !updates.ContainsKey(key)))
             issues.Add(new(key, "VISIT_FORM_MISSING_FIELD"));
+        var reasonUpdates = new Dictionary<Guid, bool>();
+        foreach (var update in request.RejectionReasons ?? [])
+        {
+            if (update?.Id is not { } id || !reasons.ContainsKey(id) || update.Active is not { } active ||
+                !reasonUpdates.TryAdd(id, active))
+                issues.Add(new("rejectionReasons", "VISIT_FORM_INVALID_REJECTION_REASONS"));
+        }
+        if (reasonUpdates.Count != reasons.Count)
+            issues.Add(new("rejectionReasons", "VISIT_FORM_INVALID_REJECTION_REASONS"));
+        if (!issues.Any(issue => issue.Field == "rejectionReasons") && !reasonUpdates.ContainsValue(true))
+            issues.Add(new("rejectionReasons", "VISIT_FORM_REJECTION_REASON_REQUIRED"));
         if (issues.Count > 0)
             return new(null, issues.Distinct().ToArray());
 
         if (request.Version != configuration.Version)
             return new(null, [], Conflict: true);
 
-        var before = new List<FieldFlags>();
-        var after = new List<FieldFlags>();
+        var before = new List<object>();
+        var after = new List<object>();
         foreach (var (key, update) in updates)
         {
             var field = predefined[key];
@@ -57,9 +72,18 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
             var required = update.Required!.Value;
             if (field.Enabled == enabled && field.Required == required)
                 continue;
-            before.Add(new(key, field.Enabled, field.Required));
-            after.Add(new(key, enabled, required));
+            before.Add(new FieldFlags(key, field.Enabled, field.Required));
+            after.Add(new FieldFlags(key, enabled, required));
             field.SetFlags(enabled, required);
+        }
+        foreach (var (id, reason) in reasons)
+        {
+            var active = reasonUpdates[id];
+            if (reason.Active == active)
+                continue;
+            before.Add(new RejectionReasonFlags(id, reason.Name, reason.Active));
+            after.Add(new RejectionReasonFlags(id, reason.Name, active));
+            reason.SetActive(active);
         }
         if (before.Count > 0)
         {
@@ -78,8 +102,9 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
             }
         }
 
-        return new(VisitFormResult.From(configuration), []);
+        return new(VisitFormResult.From(configuration, reasons.Values), []);
     }
 
     private sealed record FieldFlags(string Key, bool Enabled, bool Required);
+    private sealed record RejectionReasonFlags(Guid Id, string Name, bool Active);
 }

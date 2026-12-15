@@ -12,6 +12,8 @@
   <data name="VISIT_FORM_UNKNOWN_FIELD" xml:space="preserve"><value>La configuración contiene un campo desconocido.</value></data>
   <data name="VISIT_FORM_DUPLICATE_FIELD" xml:space="preserve"><value>Este campo está repetido.</value></data>
   <data name="VISIT_FORM_MISSING_FIELD" xml:space="preserve"><value>Falta este campo predefinido.</value></data>
+  <data name="VISIT_FORM_INVALID_REJECTION_REASONS" xml:space="preserve"><value>Envía todos los motivos de rechazo registrados una sola vez.</value></data>
+  <data name="VISIT_FORM_REJECTION_REASON_REQUIRED" xml:space="preserve"><value>Debe haber al menos un motivo de rechazo activo.</value></data>
   <data name="UNAUTHENTICATED" xml:space="preserve"><value>Debe iniciar sesión para continuar.</value></data>
   <data name="TOKEN_MISSING" xml:space="preserve"><value>Debe iniciar sesión para continuar.</value></data>
   <data name="INVALID_TOKEN" xml:space="preserve"><value>Hubo un problema con tu sesión. Por favor, inicia sesión nuevamente.</value></data>
