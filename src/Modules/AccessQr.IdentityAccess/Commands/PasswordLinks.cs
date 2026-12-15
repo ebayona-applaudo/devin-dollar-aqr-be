@@ -94,6 +94,9 @@ public sealed class PasswordLinks(
             return;
         }
 
+        if (user.PasswordLinkLockedUntil is null && !await accounts.IsEnabledAsync(user.KeycloakId, ct))
+            return;
+
         var issued = await IssueAsync(user, PasswordLinkPurpose.RESET, ct);
         outbox.Enroll(db);
         await notifications.EnqueuePasswordResetAsync(db, outbox, Recipient(user), issued.Url, issued.ExpiresAt,
@@ -148,6 +151,10 @@ public sealed class PasswordLinks(
             _ => null
         };
 
+        if (error is null && user!.PasswordLinkLockedUntil is null
+            && !await accounts.IsEnabledAsync(user.KeycloakId!, ct))
+            error = "LINK_INVALID";
+
         if (error is null)
         {
             var keycloakId = user!.KeycloakId!;
@@ -157,12 +164,15 @@ public sealed class PasswordLinks(
                 await CompleteChangeAsync(user, link!, firstPassword, now, request, ct);
             else if (link!.RecordFailure(Settings.MaxFailedAttempts))
             {
-                var until = now + Settings.LockDuration;
-                await accounts.SetEnabledAsync(keycloakId, false, ct);
-                user.SetPasswordLinkLock(until);
-                await outbox.ScheduleAsync(new ExpirePasswordLinkLock(user.Id, until), until);
-                await RecordLoginAsync(user, now, request, LoginResults.LockoutActivated,
-                    failedAttempts: link.FailedAttempts, ct: ct);
+                if (user.PasswordLinkLockedUntil is not null || await accounts.IsEnabledAsync(keycloakId, ct))
+                {
+                    var until = now + Settings.LockDuration;
+                    await accounts.SetEnabledAsync(keycloakId, false, ct);
+                    user.SetPasswordLinkLock(until);
+                    await outbox.ScheduleAsync(new ExpirePasswordLinkLock(user.Id, until), until);
+                    await RecordLoginAsync(user, now, request, LoginResults.LockoutActivated,
+                        failedAttempts: link.FailedAttempts, ct: ct);
+                }
                 error = "ACCOUNT_LOCKED";
             }
         }

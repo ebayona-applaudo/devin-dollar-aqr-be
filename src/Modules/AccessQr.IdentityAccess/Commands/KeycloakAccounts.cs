@@ -18,6 +18,7 @@ public interface IKeycloakAccounts
     Task<string?> FindByEmailAsync(string email, CancellationToken ct);
     Task<string> CreateAsync(User user, CancellationToken ct);
     Task<bool> HasPasswordAsync(string id, CancellationToken ct);
+    Task<bool> IsEnabledAsync(string id, CancellationToken ct);
     Task<string?> SetPasswordAsync(string id, string password, CancellationToken ct);
     Task SetEnabledAsync(string id, bool enabled, CancellationToken ct);
     Task<bool> ClearBruteForceAsync(string id, CancellationToken ct);
@@ -67,6 +68,16 @@ public sealed class KeycloakAccounts(IHttpClientFactory clients, IOptions<Keyclo
         response.EnsureSuccessStatusCode();
         var credentials = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
         return credentials.EnumerateArray().Any(item => item.GetProperty("type").GetString() == "password");
+    }
+
+    public async Task<bool> IsEnabledAsync(string id, CancellationToken ct)
+    {
+        using var response = await SendAsync(HttpMethod.Get, UserPath(id), null, ct);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return false;
+        response.EnsureSuccessStatusCode();
+        var user = await response.Content.ReadFromJsonAsync<JsonElement>(ct);
+        return user.GetProperty("enabled").GetBoolean();
     }
 
     public async Task<string?> SetPasswordAsync(string id, string password, CancellationToken ct)

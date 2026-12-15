@@ -153,6 +153,45 @@ public sealed class PasswordLinkTests(BackendFixtures fixtures, ITestOutputHelpe
     }
 
     [Fact]
+    public async Task An_administratively_disabled_account_cannot_reset_or_acquire_a_password_link_lock()
+    {
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings());
+        using var api = app.GetTestClient();
+        using var keycloak = await fixtures.Keycloak.CreateAdminClientAsync();
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var service = scope.ServiceProvider.GetRequiredService<PasswordLinks>();
+        var user = new User($"disabled-{Guid.NewGuid():N}@example.test", "Ana", "Pérez", null,
+            UserOrigin.External, UserStatus.Active);
+        db.Users.Add(user);
+        IssuedPasswordLink activation;
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await db.SaveChangesAsync();
+            activation = await service.IssueActivationLink(user.Id);
+            await transaction.CommitAsync();
+        }
+
+        var accountPath = $"accessqr/users/{user.KeycloakId}";
+        using var disabled = await keycloak.PutAsJsonAsync(accountPath, new { enabled = false });
+        disabled.EnsureSuccessStatusCode();
+        await service.RequestResetAsync(new(user.Email, 0, "disabled-account-reset"), default);
+        var link = await db.PasswordLinks.AsNoTracking().SingleAsync(item => item.UserId == user.Id);
+        Assert.Equal(PasswordLinkPurpose.ACTIVATION, link.Purpose);
+        Assert.Null(link.SupersededAt);
+
+        var path = LinkPath + Token(activation.Url);
+        using var response = await ChangeAsync(api, path, NewPassword());
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("LINK_INVALID", (await response.Content.ReadFromJsonAsync<ApiError>())?.Error);
+        var after = await db.PasswordLinks.AsNoTracking().SingleAsync(item => item.Id == link.Id);
+        Assert.Equal(0, after.FailedAttempts);
+        Assert.Null(after.UsedAt);
+        Assert.Null((await db.Users.AsNoTracking().SingleAsync(item => item.Id == user.Id)).PasswordLinkLockedUntil);
+        Assert.False((await keycloak.GetFromJsonAsync<JsonElement>(accountPath)).GetProperty("enabled").GetBoolean());
+    }
+
+    [Fact]
     public async Task Recovery_is_neutral_and_only_the_Keycloak_origin_passes_preflight()
     {
         await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings());
