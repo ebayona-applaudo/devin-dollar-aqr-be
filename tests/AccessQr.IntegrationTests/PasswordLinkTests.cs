@@ -12,6 +12,8 @@ using AccessQr.SharedKernel.Errors;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Wolverine;
+using Wolverine.Tracking;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -242,6 +244,95 @@ public sealed class PasswordLinkTests(BackendFixtures fixtures, ITestOutputHelpe
     }
 
     [Fact]
+    public async Task Reset_requests_limit_each_ip_and_return_a_localized_429()
+    {
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings(),
+            useTestServer: false);
+        using var api = new HttpClient { BaseAddress = new Uri(Assert.Single(app.Urls)) };
+        api.DefaultRequestHeaders.AcceptLanguage.ParseAdd("en");
+        var statuses = new List<int>();
+        for (var i = 0; i < 5; i++)
+        {
+            using var response = await api.PostAsJsonAsync(ResetPath, new { email = $"unknown-{i}@example.test" });
+            Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+            Assert.Empty(await response.Content.ReadAsStringAsync());
+            statuses.Add((int)response.StatusCode);
+        }
+
+        using var limited = await api.PostAsJsonAsync(ResetPath, new { email = "another@example.test" });
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        var error = await limited.Content.ReadFromJsonAsync<ApiError>();
+        Assert.Equal("RATE_LIMIT_EXCEEDED", error?.Error);
+        Assert.Equal("Too many requests. Please try again later.", error?.Message);
+        Assert.NotNull(limited.Headers.RetryAfter);
+        statuses.Add((int)limited.StatusCode);
+        output.WriteLine($"Kestrel POST {ResetPath} from one IP: {string.Join(", ", statuses)} ({error!.Error}).");
+    }
+
+    [Fact]
+    public async Task Reset_requests_over_the_email_limit_stay_neutral_without_sending_or_replacing_a_link()
+    {
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings(),
+            useTestServer: false);
+        using var api = new HttpClient { BaseAddress = new Uri(Assert.Single(app.Urls)) };
+        using var mailpit = new HttpClient { BaseAddress = fixtures.Keycloak.MailpitUrl };
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var service = scope.ServiceProvider.GetRequiredService<PasswordLinks>();
+        var user = new User($"throttle-{Guid.NewGuid():N}@example.test", "Ana", "Pérez", null,
+            UserOrigin.External, UserStatus.Active);
+        db.Users.Add(user);
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await db.SaveChangesAsync();
+            await service.IssueActivationLink(user.Id);
+            await transaction.CommitAsync();
+        }
+
+        var mailIds = new List<string?>();
+        string? activeToken = null;
+        foreach (var email in new[] { user.Email, user.Email.ToUpperInvariant(), $" {user.Email} " })
+        {
+            using var response = await api.PostAsJsonAsync(ResetPath, new { email });
+            Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+            Assert.Empty(await response.Content.ReadAsStringAsync());
+            var mail = await WaitForEmailAsync(user.Email, "Cambio de contraseña – Access QR", [.. mailIds]);
+            mailIds.Add(mail.GetProperty("ID").GetString());
+            activeToken = ExtractToken(mail);
+        }
+
+        var before = await MailCountAsync();
+        Assert.Equal(3, before);
+        await app.TrackActivity().WaitForMessageToBeReceivedAt<RequestPasswordReset>(app)
+            .ExecuteAndWaitAsync(SubmitAboveLimitAsync);
+        var after = await MailCountAsync();
+        Assert.Equal(before, after);
+        var links = await db.PasswordLinks.AsNoTracking().Where(link =>
+            link.UserId == user.Id && link.Purpose == PasswordLinkPurpose.RESET).ToListAsync();
+        Assert.Equal(3, links.Count);
+        Assert.Single(links, link => link.SupersededAt is null);
+        var state = (await api.GetFromJsonAsync<PasswordLinkInfo>(LinkPath + activeToken))?.State;
+        Assert.Equal("VALID", state);
+        output.WriteLine($"Kestrel POST {ResetPath} repeatedly for one email (case/whitespace variants): " +
+            $"202, 202, 202, 202; Mailpit reset email count {before} -> {after}; latest link {state}.");
+
+        async Task SubmitAboveLimitAsync(IMessageContext _)
+        {
+            using var response = await api.PostAsJsonAsync(ResetPath, new { email = user.Email.ToUpperInvariant() });
+            Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+            Assert.Empty(await response.Content.ReadAsStringAsync());
+        }
+
+        async Task<int> MailCountAsync()
+        {
+            var search = await mailpit.GetFromJsonAsync<JsonElement>(
+                $"/api/v1/search?query=to:{Uri.EscapeDataString(user.Email)}");
+            return search.GetProperty("messages").EnumerateArray().Count(
+                item => item.GetProperty("Subject").GetString() == "Cambio de contraseña – Access QR");
+        }
+    }
+
+    [Fact]
     public async Task Recovery_is_neutral_and_only_the_Keycloak_origin_passes_preflight()
     {
         await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings());
@@ -279,7 +370,7 @@ public sealed class PasswordLinkTests(BackendFixtures fixtures, ITestOutputHelpe
         ["Smtp:SenderAddress"] = "password-links@example.test"
     };
 
-    private async Task<JsonElement> WaitForEmailAsync(string recipient, string subject, string? excluded = null)
+    private async Task<JsonElement> WaitForEmailAsync(string recipient, string subject, params string?[] excluded)
     {
         using var mailpit = new HttpClient { BaseAddress = fixtures.Keycloak.MailpitUrl };
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
@@ -290,7 +381,7 @@ public sealed class PasswordLinkTests(BackendFixtures fixtures, ITestOutputHelpe
             var messages = search.GetProperty("messages");
             var match = messages.ValueKind != JsonValueKind.Array ? null : messages.EnumerateArray()
                 .Where(item => item.GetProperty("Subject").GetString() == subject)
-                .Select(item => item.GetProperty("ID").GetString()).FirstOrDefault(id => id != excluded);
+                .Select(item => item.GetProperty("ID").GetString()).FirstOrDefault(id => !excluded.Contains(id));
             if (match is not null)
                 return await mailpit.GetFromJsonAsync<JsonElement>($"/api/v1/message/{match}", timeout.Token);
         } while (await timer.WaitForNextTickAsync(timeout.Token));

@@ -22,6 +22,10 @@ public sealed class PasswordLinkOptions
     public TimeSpan ResetValidity { get; set; } = TimeSpan.FromHours(24);
     public TimeSpan LockDuration { get; set; } = TimeSpan.FromMinutes(30);
     public int MaxFailedAttempts { get; set; } = 7;
+    public int MaxResetRequestsPerIp { get; set; } = 5;
+    public TimeSpan ResetIpWindow { get; set; } = TimeSpan.FromMinutes(15);
+    public int MaxResetLinksPerEmail { get; set; } = 3;
+    public TimeSpan ResetEmailWindow { get; set; } = TimeSpan.FromHours(1);
     public string WebAppBaseUrl { get; set; } = "";
 }
 
@@ -85,6 +89,12 @@ public sealed class PasswordLinks(
         var user = await db.Users.SingleAsync(user => user.Id == userId, ct);
         if (user.Status != UserStatus.Active || user.Origin != UserOrigin.External
             || !user.Email.Equals(request.Email, StringComparison.OrdinalIgnoreCase))
+            return;
+
+        var since = clock.UtcNow - Settings.ResetEmailWindow;
+        var recentResetCount = await db.PasswordLinks.CountAsync(link => link.UserId == user.Id
+            && link.Purpose == PasswordLinkPurpose.RESET && link.CreatedAt > since, ct);
+        if (recentResetCount >= Settings.MaxResetLinksPerEmail)
             return;
 
         await EnsureAccountAsync(user, create: false, ct);

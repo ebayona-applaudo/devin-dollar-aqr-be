@@ -1,11 +1,15 @@
 using System.ComponentModel.DataAnnotations;
+using System.Globalization;
 using System.Net.Mail;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using AccessQr.Api.Errors;
 using AccessQr.IdentityAccess.Commands;
 using AccessQr.SharedKernel.Time;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Options;
 using Wolverine;
 
 namespace AccessQr.Api.Authentication;
@@ -15,6 +19,35 @@ public static class PasswordLinkEndpoints
     public const string Prefix = "/api/v1/auth/password-links";
     public const string RecoveryCors = "keycloak-password-recovery";
     private const string ResetRequests = "/api/v1/auth/password-reset-requests";
+    private const string ResetRateLimit = "password-reset-ip";
+
+    public static void AddPasswordResetRateLimit(this IServiceCollection services)
+    {
+        services.AddRateLimiter();
+        services.AddOptions<RateLimiterOptions>().Configure<IOptions<PasswordLinkOptions>>((limiter, reset) =>
+        {
+            limiter.AddPolicy(ResetRateLimit, context =>
+            {
+                var ip = context.Connection.RemoteIpAddress;
+                if (ip is { IsIPv4MappedToIPv6: true })
+                    ip = ip.MapToIPv4();
+                return RateLimitPartition.GetFixedWindowLimiter(ip?.ToString() ?? "unknown", _ => new()
+                {
+                    PermitLimit = reset.Value.MaxResetRequestsPerIp,
+                    Window = reset.Value.ResetIpWindow,
+                    QueueLimit = 0
+                });
+            });
+            limiter.OnRejected = (context, _) =>
+            {
+                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                    context.HttpContext.Response.Headers.RetryAfter =
+                        Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+                return new ValueTask(ApiErrorMiddleware.WriteErrorAsync(
+                    context.HttpContext, StatusCodes.Status429TooManyRequests, "RATE_LIMIT_EXCEEDED"));
+            };
+        });
+    }
 
     public static void MapPasswordLinkEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -30,7 +63,7 @@ public static class PasswordLinkEndpoints
             }
             await bus.PublishAsync(new RequestPasswordReset(email, offset.Hours, context.TraceIdentifier));
             context.Response.StatusCode = StatusCodes.Status202Accepted;
-        }).AllowAnonymous().RequireCors(RecoveryCors);
+        }).AllowAnonymous().RequireCors(RecoveryCors).RequireRateLimiting(ResetRateLimit);
         endpoints.MapMethods(ResetRequests, [HttpMethods.Options], () => Results.NoContent())
             .AllowAnonymous().RequireCors(RecoveryCors);
 

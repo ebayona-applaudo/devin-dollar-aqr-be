@@ -30,6 +30,7 @@
   <data name="CONFLICT" xml:space="preserve"><value>La solicitud entra en conflicto con el estado actual.</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>Ocurrió un error inesperado.</value></data>
   <data name="REQUEST_ERROR" xml:space="preserve"><value>No se pudo procesar la solicitud.</value></data>
+  <data name="RATE_LIMIT_EXCEEDED" xml:space="preserve"><value>Demasiadas solicitudes. Intenta de nuevo más tarde.</value></data>
   <data name="VISIT_FORM_NAME_REQUIRED" xml:space="preserve"><value>Este campo es obligatorio</value></data>
   <data name="VISIT_FORM_NAME_TOO_LONG" xml:space="preserve"><value>El nombre no puede superar los 100 caracteres.</value></data>
   <data name="VISIT_FORM_DUPLICATE_NAME" xml:space="preserve"><value>Ya existe un campo con este nombre</value></data>

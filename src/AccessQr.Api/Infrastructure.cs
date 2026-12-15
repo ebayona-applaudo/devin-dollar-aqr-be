@@ -156,9 +156,14 @@ public static class Infrastructure
         builder.Services.AddSingleton<PermissionCache>();
         builder.Services.AddScoped<PasswordLinks>();
         builder.Services.AddScoped<IPasswordLinkLoginAudit, PasswordLinkLoginAudit>();
-        builder.Services.AddOptions<PasswordLinkOptions>().BindConfiguration("PasswordLinks").Configure(options =>
-            options.WebAppBaseUrl = builder.Configuration["WebApp:BaseUrl"]
-                ?? builder.Configuration["Email:WebAppBaseUrl"] ?? "");
+        builder.Services.AddOptions<PasswordLinkOptions>().BindConfiguration("PasswordLinks")
+            .Configure(options => options.WebAppBaseUrl = builder.Configuration["WebApp:BaseUrl"]
+                ?? builder.Configuration["Email:WebAppBaseUrl"] ?? "")
+            .Validate(options => options.MaxResetRequestsPerIp > 0 && options.ResetIpWindow > TimeSpan.Zero
+                && options.MaxResetLinksPerEmail > 0 && options.ResetEmailWindow > TimeSpan.Zero,
+                "Password reset rate limits and windows must be positive.")
+            .ValidateOnStart();
+        builder.Services.AddPasswordResetRateLimit();
         builder.Services.AddOptions<KeycloakAccountOptions>().Configure(options =>
         {
             options.Authority = builder.Configuration["Auth:Authority"] ?? "";
