@@ -233,10 +233,13 @@ public static class KeycloakLoginEventMapper
 
 public static class SyncKeycloakLoginEventsHandler
 {
+    public const long LookbackWindowMs = 30_000;
+
     public static async Task Handle(
         SyncKeycloakLoginEvents command,
         IServiceScopeFactory scopeFactory,
         IOptions<KeycloakEventsOptions> options,
+        IOptions<LoginHistoryRetentionOptions> retentionOptions,
         IUtcClock clock,
         IMessageContext messages,
         ILogger<SyncKeycloakLoginEvents> logger,
@@ -244,6 +247,9 @@ public static class SyncKeycloakLoginEventsHandler
     {
         var settings = options.Value;
         var interval = settings.Interval > TimeSpan.Zero ? settings.Interval : TimeSpan.FromMinutes(1);
+        var retention = retentionOptions.Value.Retention > TimeSpan.Zero
+            ? retentionOptions.Value.Retention
+            : TimeSpan.FromDays(90);
 
         if (settings.IsConfigured)
         {
@@ -258,11 +264,13 @@ public static class SyncKeycloakLoginEventsHandler
                 var cursor = await db.KeycloakEventCursors
                     .SingleOrDefaultAsync(c => c.ClientId == settings.TargetClientId, cancellationToken);
                 var sinceTimeMs = cursor?.LastEventTimeMs ?? 0;
+                var querySinceTimeMs = sinceTimeMs > 0 ? Math.Max(0, sinceTimeMs - LookbackWindowMs) : 0;
+                var retentionCutoffUtc = clock.UtcNow - retention;
 
                 var events = await keycloakEvents.GetEventsAsync(
                     settings.TargetClientId,
                     KeycloakLoginEventMapper.TrackedEventTypes,
-                    sinceTimeMs,
+                    querySinceTimeMs,
                     cancellationToken);
 
                 long maxTimeMs = sinceTimeMs;
@@ -277,6 +285,14 @@ public static class SyncKeycloakLoginEventsHandler
                         logger.LogDebug(
                             "Ignoring unmapped Keycloak event {EventId} of type {EventType} with error {Error}.",
                             ev.Id, ev.Type, ev.Error);
+                        continue;
+                    }
+
+                    if (mapped.OccurredAtUtc < retentionCutoffUtc)
+                    {
+                        logger.LogDebug(
+                            "Skipping expired Keycloak event {EventId} occurred at {OccurredAtUtc:O} before retention cutoff {CutoffUtc:O}.",
+                            mapped.EventId, mapped.OccurredAtUtc, retentionCutoffUtc);
                         continue;
                     }
 
