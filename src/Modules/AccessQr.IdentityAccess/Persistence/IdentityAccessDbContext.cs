@@ -29,6 +29,8 @@ public sealed class IdentityAccessDbContext(DbContextOptions<IdentityAccessDbCon
         user.Property(u => u.Department).HasMaxLength(128);
         user.Property(u => u.Origin).HasConversion<string>().HasMaxLength(16);
         user.Property(u => u.Status).HasConversion<string>().HasMaxLength(16);
+        user.Property(u => u.CreatedAt).HasDefaultValueSql("SYSUTCDATETIME()");
+        user.Property(u => u.UpdatedAt).HasDefaultValueSql("SYSUTCDATETIME()");
         user.Property(u => u.KeycloakId).HasMaxLength(64);
         user.HasIndex(u => u.KeycloakId).IsUnique().HasFilter("[KeycloakId] IS NOT NULL");
         user.HasMany(u => u.Roles).WithOne().HasForeignKey(link => link.UserId).OnDelete(DeleteBehavior.Cascade);
