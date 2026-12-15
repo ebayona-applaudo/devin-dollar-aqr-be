@@ -2,6 +2,8 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
+using AccessQr.Api;
 using AccessQr.Catalogs.Domain;
 using AccessQr.Catalogs.Persistence;
 using AccessQr.Catalogs.Queries;
@@ -23,6 +25,31 @@ public sealed class BuildingListTests(BackendFixtures fixtures, ITestOutputHelpe
 {
     private const string Path = "/api/v1/buildings";
     private const string Admin = "sysadmin@dollarcity.com";
+
+    [Fact]
+    public async Task Seed_audits_each_building_once()
+    {
+        await using var app = await StartAsync();
+        await app.Services.SeedAccessQrAsync();
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        var buildings = await db.Buildings.ToListAsync();
+        var audits = await db.Set<AuditRecord>().Where(record => record.EntityType == nameof(Building)).ToListAsync();
+
+        Assert.Equal(2, buildings.Count);
+        Assert.Equal(2, audits.Count);
+        foreach (var building in buildings)
+        {
+            var audit = Assert.Single(audits, record => record.EntityId == building.Id.ToString());
+            Assert.Equal("seed", audit.Action);
+            Assert.Equal(AuditChange.SystemActor, audit.Actor);
+            Assert.Equal("building-seed", audit.CorrelationId);
+            Assert.Null(audit.BeforeJson);
+            using var after = JsonDocument.Parse(audit.AfterJson!);
+            Assert.Equal(building.Code, after.RootElement.GetProperty("code").GetString());
+            Assert.Equal(building.Name, after.RootElement.GetProperty("name").GetString());
+        }
+    }
 
     [Fact]
     public async Task Lists_seeded_buildings_and_applies_tabs_literal_filters_and_database_sorts()
