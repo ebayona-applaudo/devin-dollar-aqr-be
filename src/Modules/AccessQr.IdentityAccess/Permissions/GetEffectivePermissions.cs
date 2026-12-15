@@ -28,14 +28,18 @@ public sealed class GetEffectivePermissions(IdentityAccessDbContext db, Permissi
 
         try
         {
-            var users = db.Users.AsNoTracking().Select(u => new { u.Id, u.KeycloakId, u.Email });
+            var users = db.Users.AsNoTracking().Select(u => new { u.Id, u.KeycloakId, u.Email, u.Status });
             var normalizedEmail = email.Trim();
             var user = await users.SingleOrDefaultAsync(u => u.KeycloakId == subject, cancellationToken)
                 ?? await users.SingleOrDefaultAsync(u => u.KeycloakId == null && u.Email == normalizedEmail, cancellationToken);
             if (user is null)
                 throw new UnauthenticatedException();
 
-            return await cache.GetAsync(user.Id, () => LoadAsync(user.Id, cancellationToken), cancellationToken);
+            var snapshot = await cache.GetAsync(user.Id, () => LoadAsync(user.Id, cancellationToken), cancellationToken);
+            return user.Status == UserStatus.Active ? snapshot : snapshot with
+            {
+                Roles = [], Permissions = [], Modules = [], HasHierarchicalProtection = false
+            };
         }
         catch (Exception exception) when (exception is SqlException || exception.InnerException is SqlException)
         {

@@ -35,6 +35,9 @@ Supply values via user secrets (`dotnet user-secrets set <key> <value> --project
 | AppHost | `Keycloak:PersistData` | `false`; when `true`, Keycloak keeps its data in the `accessqr-keycloak-data` volume |
 | API | `ConnectionStrings:accessqr`, `ConnectionStrings:blobs` | AppHost injects the local resources; explicit SQL connection required when running the API directly |
 | API | `Smtp:Host`, `Smtp:Port`, `Smtp:Username`, `Smtp:Password` | AppHost injects the host and port; Mailpit requires no authentication |
+| API | `Smtp:SenderAddress`, `Smtp:SenderName`, `Smtp:Security`, `Smtp:TimeoutSeconds` | Set the relay's sender address; the name defaults to AccessQR, security to StartTls, and timeout to 30 seconds. AppHost selects a test address and disables TLS for local Mailpit only |
+| API | `Email:EnabledTypes:<NotificationType>`, `Email:Language`, `Email:BackofficeBaseUrl`, `Email:WebAppBaseUrl` | Types are enabled unless set to false; language is always `es`; AppHost sets both link URLs |
+| API | `Email:KeyRingPath` | For deployed replicas, point all instances to the same persistent, access-restricted Data Protection key directory so queued email data can be decrypted after restarts |
 | API | `HikCentral:BaseUrl`, `HikCentral:AppKey`, `HikCentral:AppSecret`, `HikCentral:UserId` | AppHost injects local mock settings; otherwise blank |
 | API | `HikCentral:TrustDevelopmentCertificate` | On in Development, off by default; only allowed in Development or Testing |
 | API | `HikCentral:CallTimeout`, `HikCentral:RetryDelays` | 60 seconds per attempt; opt-in delays of 5, 15 and 30 seconds |
@@ -97,6 +100,14 @@ ConnectionStrings__accessqr='Server=localhost;Database=accessqr;Integrated Secur
 ```
 
 Use the corresponding module project and context for other modules. Each context uses its own schema and migration history table. The blank modules have no business tables until their feature tickets add them.
+
+## Email notifications
+
+Add each Spanish template version in a Notifications module migration. Insert a new row for new versions; do not update or delete older ones. Templates support `{{name}}`, dotted property paths, `{{#if condition}}…{{/if}}` and `{{#each items}}…{{/each}}`. Inside a loop, fields resolve against the current item; use `this` for scalar items or `root` to access the input object. HTML placeholders are encoded, ISO UTC timestamps render as `dd/MM/yyyy HH:mm`, and `baseUrl` is supplied by the service for the notification type.
+
+Call `NotificationService.EnqueueAsync` with the business handler's EF context and Wolverine `IMessageContext`. The notification row, audit entry and dispatch message commit with the business change. Pass the request's `UserTimeOffset.Hours` for user-triggered sends; omit the offset for a scheduled job (UTC−6). Pending data is protected at rest and removed on completion or cancellation. Producers can cancel pending work in their transaction; manual visitor QR email uses `SendNowAsync`, which accepts the QR image only in memory.
+
+Delivery is guarded by the notification ID. SMTP and SQL cannot commit atomically: if the worker was interrupted after claiming a send and before recording its result, redelivery records `SMTP_OUTCOME_UNKNOWN` rather than risking a duplicate email. There are no retries, producer templates or administrative endpoints in U26.1.
 
 ## Entity keys and business codes
 

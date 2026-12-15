@@ -36,6 +36,9 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
     public string BackendClientSecret { get; } = RandomNumberGenerator.GetHexString(32);
     public Uri BaseUrl => new($"http://localhost:{_port}");
     public string Authority => $"{BaseUrl}realms/accessqr";
+    public string MailpitHost => _mailpit!.Hostname;
+    public int MailpitSmtpPort => _mailpit!.GetMappedPublicPort(1025);
+    public Uri MailpitUrl => new UriBuilder("http", MailpitHost, _mailpit!.GetMappedPublicPort(8025)).Uri;
 
     public async Task StartAsync()
     {
@@ -43,6 +46,10 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
         _mailpit = new ContainerBuilder("axllent/mailpit:v1.27")
             .WithNetwork(_network)
             .WithNetworkAliases("mailpit")
+            .WithPortBinding(1025, assignRandomHostPort: true)
+            .WithPortBinding(8025, assignRandomHostPort: true)
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(request =>
+                request.ForPath("/readyz").ForPort(8025)))
             .Build();
         await _mailpit.StartAsync();
 
