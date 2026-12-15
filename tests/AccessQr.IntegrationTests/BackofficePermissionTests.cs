@@ -126,6 +126,23 @@ public sealed class BackofficePermissionTests(BackendFixtures fixtures, ITestOut
     }
 
     [Fact]
+    public async Task Denies_and_audits_a_backoffice_request_from_the_building_admin()
+    {
+        await using var app = await StartAsync(endpoints =>
+            endpoints.MapGet(OverrideRoute, () => TypedResults.Ok())
+                .RequireBackofficePermission(ReadBuildings, DenialMessage));
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var buildingAdmin = await db.Users.SingleAsync(user => user.Email == "building.admin@dollarcity.com");
+
+        using var response = await SendAsync(client, HttpMethod.Get, OverrideRoute, buildingAdmin.Email);
+        await AssertDeniedAsync(response, DenialMessage);
+        var audit = await AssertAuditAsync(db, buildingAdmin.Id, "GET", OverrideRoute, ReadBuildings);
+        output.WriteLine($"{buildingAdmin.Email}: GET {OverrideRoute} {(int)response.StatusCode}, audit: {audit.Action}");
+    }
+
+    [Fact]
     public async Task Role_eviction_applies_revocation_grant_and_inactivation_on_the_next_request()
     {
         await using var app = await StartAsync(endpoints =>

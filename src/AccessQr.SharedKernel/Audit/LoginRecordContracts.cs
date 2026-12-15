@@ -17,6 +17,7 @@ public static class AuthenticationMethods
 public static class LoginResults
 {
     public const string Success = "Exitoso";
+    public const string NoPermissions = "Sin permisos";
 }
 
 public sealed record LoginRecordEntry(
