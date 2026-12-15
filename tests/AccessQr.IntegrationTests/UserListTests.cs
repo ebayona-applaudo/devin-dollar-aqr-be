@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using AccessQr.IdentityAccess.Domain;
 using AccessQr.IdentityAccess.Endpoints;
 using AccessQr.IdentityAccess.Persistence;
@@ -23,9 +25,134 @@ namespace AccessQr.IntegrationTests;
 public sealed class UserListTests(BackendFixtures fixtures, ITestOutputHelper output)
 {
     private const string Path = "/api/v1/users";
+    private const string ExportPath = Path + "/export";
     private const string Admin = "sysadmin@dollarcity.com";
     private const string Limited = "bo.limited@dollarcity.com";
     private static readonly DateTimeOffset DayStart = new(2026, 12, 10, 6, 0, 0, TimeSpan.Zero);
+    private static readonly string[] ExportHeader =
+    [
+        "ID", "Empleado", "Correo electrónico", "Área", "Rol", "Estado",
+        "Fecha y hora de creación", "Fecha y hora de Modificación"
+    ];
+
+    [Fact]
+    public async Task Exports_seed_with_local_dates_and_audits_authorized_and_denied_requests()
+    {
+        await using var app = await StartAsync();
+        using var admin = await ClientAsync(app, Admin);
+        using var limited = await ClientAsync(app, Limited);
+        using var denied = await limited.GetAsync(ExportPath + "?Tab=ACTIVE");
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        Assert.Equal("FORBIDDEN", (await denied.Content.ReadFromJsonAsync<ApiError>())!.Error);
+
+        var users = (await ReadAsync(admin)).Users;
+        var before = DateTimeOffset.UtcNow.AddHours(-6);
+        using var request = new HttpRequestMessage(HttpMethod.Get, ExportPath + "?Tab=ACTIVE");
+        request.Headers.Add("x-offset", "-6");
+        request.Headers.Add("Origin", "http://localhost:5173");
+        using var response = await admin.SendAsync(request);
+        var after = DateTimeOffset.UtcNow.AddHours(-6);
+        var (fileName, rows) = await CsvExportAssert.ReadAsync(response, "Usuarios_Activos", ExportHeader);
+        Assert.Contains("Content-Disposition", response.Headers.GetValues("Access-Control-Expose-Headers"));
+        Assert.Equal(new[] { "Sara Martínez", "Bruno López", "Daniela Romero" }, rows.Select(row => row[1]));
+        Assert.Equal(new[] { Admin, Limited, "dual.role@dollarcity.com" }, rows.Select(row => row[2]));
+        Assert.Equal(users.Select(user => new[]
+        {
+            user.UserCode, $"{user.FirstName} {user.LastName}", user.Email, user.Department ?? "",
+            string.Join("; ", user.Roles.Select(role => role.Name)), "Activo",
+            ExportDate(user.CreatedAt), ExportDate(user.UpdatedAt)
+        }), rows);
+        var stamp = DateTime.ParseExact(fileName["Usuarios_Activos_".Length..^4], "yyyyMMdd_HHmmss",
+            CultureInfo.InvariantCulture);
+        Assert.InRange(stamp, before.DateTime.AddSeconds(-1), after.DateTime);
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var limitedId = await db.Users.Where(user => user.Email == Limited).Select(user => user.Id).SingleAsync();
+        Assert.Equal(1, await db.Set<AuditRecord>().CountAsync(record => record.Actor == limitedId.ToString()
+            && record.Action == "ACCESS_DENIED" && record.AfterJson!.Contains(ExportPath)));
+        var audit = await db.Set<AuditRecord>().SingleAsync(record => record.Action == "USUARIOS_CSV_EXPORT");
+        Assert.NotEqual(AuditChange.SystemActor, audit.Actor);
+        Assert.False(string.IsNullOrEmpty(audit.IpAddress));
+        using var details = JsonDocument.Parse(audit.AfterJson!);
+        Assert.Equal("Activos", details.RootElement.GetProperty("tab").GetString());
+        Assert.Equal("ACTIVE", details.RootElement.GetProperty("parameters").GetProperty("Tab")[0].GetString());
+        Assert.Equal(3, details.RootElement.GetProperty("rowCount").GetInt32());
+
+        output.WriteLine($"GET {request.RequestUri!.PathAndQuery} (x-offset: -6) -> HTTP {(int)response.StatusCode}");
+        output.WriteLine($"Content-Type: {response.Content.Headers.ContentType}");
+        output.WriteLine($"Content-Disposition: {response.Content.Headers.ContentDisposition}");
+        output.WriteLine("Access-Control-Expose-Headers: Content-Disposition");
+        output.WriteLine($"UTF-8 BOM: {Convert.ToHexString((await response.Content.ReadAsByteArrayAsync()).AsSpan(0, 3))}");
+        output.WriteLine(await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task Exports_all_matching_rows_in_list_order_and_escapes_only_csv_cells()
+    {
+        await using var app = await StartAsync();
+        using var admin = await ClientAsync(app, Admin);
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var roles = await db.BackofficeRoles.OrderByDescending(role => role.Name).Take(2).ToArrayAsync();
+        string[] departments = ["=cmd|'/c calc'!A1", "-Ventas", "Ventas"];
+        for (var index = 0; index < 30; index++)
+        {
+            var user = new User($"export-{index}@example.test", "Export", $"User {index}",
+                index < departments.Length ? departments[index] : "Fixture", UserOrigin.External,
+                UserStatus.Active, $"{index + 2000}", DayStart.AddMinutes(index));
+            foreach (var role in roles)
+                user.AssignRole(role);
+            db.Users.Add(user);
+        }
+        await db.SaveChangesAsync();
+
+        const string sort = "?Tab=ACTIVE&SortBy=createdAt&SortOrder=DESC";
+        var listed = new List<UserListItem>();
+        for (var page = 1; page <= 4; page++)
+            listed.AddRange((await ReadAsync(admin, $"{sort}&PageSize=10&Page={page}")).Users);
+        using var response = await admin.GetAsync(ExportPath + sort + "&PageSize=10&Page=1");
+        var (_, rows) = await CsvExportAssert.ReadAsync(response, "Usuarios_Activos", ExportHeader);
+        Assert.Equal(33, rows.Length);
+        Assert.Equal(listed.Select(user => user.Email), rows.Select(row => row[2]));
+        for (var index = 0; index < departments.Length; index++)
+        {
+            var email = $"export-{index}@example.test";
+            var user = listed.Single(user => user.Email == email);
+            var row = rows.Single(row => row[2] == email);
+            Assert.Equal(departments[index], user.Department);
+            Assert.Equal(CsvExportAssert.Escaped(departments[index]), row[3]);
+            Assert.Equal(string.Join("; ", roles.Reverse().Select(role => role.Name)), row[4]);
+        }
+
+        var filters = sort + "&searchFilter=export&departmentFilter=Ventas&createdFromFilter=2026-12-10"
+            + $"&roleFilter={Uri.EscapeDataString(roles[0].Name)}";
+        using var filtered = await admin.GetAsync(ExportPath + filters + "&Page=0&PageSize=7");
+        var (_, filteredRows) = await CsvExportAssert.ReadAsync(filtered, "Usuarios_Activos", ExportHeader);
+        Assert.Equal(new[] { "export-2@example.test", "export-1@example.test" }, filteredRows.Select(row => row[2]));
+    }
+
+    [Fact]
+    public async Task Exports_only_headers_for_an_empty_tab_and_applies_the_shared_row_ceiling()
+    {
+        await using var app = await StartAsync(new() { ["Export:MaxRows"] = "2" });
+        using var admin = await ClientAsync(app, Admin);
+        using var empty = await admin.GetAsync(ExportPath + "?Tab=ARCHIVED");
+        Assert.Empty((await CsvExportAssert.ReadAsync(empty, "Usuarios_Archivados", ExportHeader)).Rows);
+        using var inactive = await admin.GetAsync(ExportPath + "?Tab=INACTIVE");
+        var row = Assert.Single((await CsvExportAssert.ReadAsync(inactive, "Usuarios_Inactivos", ExportHeader)).Rows);
+        Assert.Equal("Inactivo", row[5]);
+
+        using var oversized = await admin.GetAsync(ExportPath + "?Tab=ACTIVE");
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, oversized.StatusCode);
+        var error = (await oversized.Content.ReadFromJsonAsync<ApiError>())!;
+        Assert.Equal("EXPORT_TOO_LARGE", error.Error);
+        Assert.Equal("La exportación supera el máximo de registros permitido. Aplique más filtros e intente de nuevo.",
+            error.Message);
+    }
+
+    private static string ExportDate(DateTimeOffset utc) =>
+        utc.ToOffset(TimeSpan.FromHours(-6)).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
 
     [Fact]
     public async Task Lists_only_backoffice_seed_accounts_and_enforces_read_permission()
@@ -171,9 +298,13 @@ public sealed class UserListTests(BackendFixtures fixtures, ITestOutputHelper ou
         Assert.Equal("perf-9999@example.test", result.Users[0].Email);
     }
 
-    private Task<WebApplication> StartAsync() => BackendHost.StartAsync(fixtures.NewDatabase(),
-        settings: new Dictionary<string, string?> { ["Auth:Authority"] = fixtures.Keycloak.Authority },
-        useTestServer: false, mapEndpoints: app => app.MapUserEndpoints());
+    private Task<WebApplication> StartAsync(Dictionary<string, string?>? settings = null)
+    {
+        settings ??= [];
+        settings["Auth:Authority"] = fixtures.Keycloak.Authority;
+        return BackendHost.StartAsync(fixtures.NewDatabase(), settings: settings, useTestServer: false,
+            mapEndpoints: app => app.MapUserEndpoints());
+    }
 
     private async Task<HttpClient> ClientAsync(WebApplication app, string email)
     {
