@@ -305,6 +305,8 @@ public static class SyncKeycloakLoginEventsHandler
                 var querySinceTimeMs = Math.Max(0, replaySinceTimeMs - (long)KeycloakLockoutAudit.FailureHistoryWindow.TotalMilliseconds);
                 var retentionCutoffUtc = clock.UtcNow - retention;
 
+                var passwordEvents = await keycloakEvents.GetEventsAsync(settings.TargetClientId,
+                    KeycloakPasswordChange.TrackedEventTypes, replaySinceTimeMs, cancellationToken);
                 var events = await keycloakEvents.GetEventsAsync(
                     null,
                     KeycloakLoginEventMapper.TrackedEventTypes,
@@ -395,8 +397,6 @@ public static class SyncKeycloakLoginEventsHandler
                         await lockouts.TrackFailureAsync(ev.UserId!, entry, ev.Time >= replaySinceTimeMs, cancellationToken);
                 }
 
-                var passwordEvents = await keycloakEvents.GetEventsAsync(settings.TargetClientId,
-                    KeycloakPasswordChange.TrackedEventTypes, replaySinceTimeMs, cancellationToken);
                 var failedPasswordSync = false;
                 foreach (var ev in passwordEvents)
                 {

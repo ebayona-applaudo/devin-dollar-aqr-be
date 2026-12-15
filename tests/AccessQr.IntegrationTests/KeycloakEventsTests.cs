@@ -299,6 +299,40 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures, ITestOutputHel
     }
 
     [Fact]
+    public async Task Password_poll_cannot_advance_cursor_past_a_login_failure_arriving_between_polls()
+    {
+        const string client = KeycloakFixture.WebAppClient;
+        const string loginEventId = "login-between-polls";
+        const string passwordEventId = "password-between-polls";
+        const string subject = "poll-order-user";
+        var passwordTime = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var loginTime = passwordTime - 2 * SyncKeycloakLoginEventsHandler.LookbackWindowMs;
+        var events = new List<KeycloakAdminEvent>();
+        var eventClient = new RecordedEventsClient(events, () =>
+        {
+            if (events.Count != 0)
+                return;
+
+            events.Add(new(loginEventId, loginTime, "LOGIN_ERROR", client, subject, "198.51.100.1",
+                "invalid_user_credentials", new Dictionary<string, string> { ["username"] = "poll-order@example.com" }));
+            events.Add(new(passwordEventId, passwordTime, "UPDATE_PASSWORD_ERROR", client, subject, "198.51.100.1",
+                "password_rejected", null));
+        });
+        await using var app = await StartBackendAsync(fixtures.NewDatabase(), configureServices: services =>
+            services.AddSingleton<IKeycloakEventsClient>(eventClient));
+
+        await InvokeSyncAsync(app);
+        await InvokeSyncAsync(app);
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+        Assert.Equal(passwordTime, (await db.KeycloakEventCursors.SingleAsync(cursor => cursor.ClientId == client)).LastEventTimeMs);
+        Assert.Equal(1, await db.Set<AuditRecord>().CountAsync(record =>
+            record.EntityId == subject && record.CorrelationId == $"keycloak-password:{passwordEventId}"));
+        Assert.Equal(1, await db.LoginRecords.CountAsync(record => record.KeycloakEventId == loginEventId));
+    }
+
+    [Fact]
     public async Task Failure_reset_window_is_the_gap_between_attempts_across_sync_runs()
     {
         const string email = "ext.host@example.com";
@@ -701,12 +735,17 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures, ITestOutputHel
         await bus.InvokeAsync(new SyncKeycloakLoginEvents(ScheduleNext: false));
     }
 
-    private sealed class RecordedEventsClient(List<KeycloakAdminEvent> events) : IKeycloakEventsClient
+    private sealed class RecordedEventsClient(List<KeycloakAdminEvent> events, Action? onPasswordPoll = null) : IKeycloakEventsClient
     {
         public Task<IReadOnlyList<KeycloakAdminEvent>> GetEventsAsync(string? clientId,
-            IReadOnlyCollection<string> eventTypes, long sinceTimeMs, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<KeycloakAdminEvent>>(events.Where(ev => (clientId is null || ev.ClientId == clientId)
+            IReadOnlyCollection<string> eventTypes, long sinceTimeMs, CancellationToken cancellationToken = default)
+        {
+            if (eventTypes.Contains("UPDATE_PASSWORD"))
+                onPasswordPoll?.Invoke();
+
+            return Task.FromResult<IReadOnlyList<KeycloakAdminEvent>>(events.Where(ev => (clientId is null || ev.ClientId == clientId)
                 && ev.Time >= sinceTimeMs && eventTypes.Contains(ev.Type)).OrderBy(ev => ev.Time).ToArray());
+        }
 
         public Task<KeycloakEventUser?> GetUserAsync(string userId, CancellationToken cancellationToken = default) =>
             Task.FromResult<KeycloakEventUser?>(null);
