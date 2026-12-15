@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -25,7 +26,8 @@ public sealed partial class GraphCorporateDirectory(
     private readonly SemaphoreSlim _tokenLock = new(1, 1);
     private AccessToken? _token;
 
-    public async Task<DirectorySearchResult> SearchAsync(string query, CancellationToken cancellationToken = default)
+    public async Task<DirectorySearchResult> SearchAsync(string query, Func<DirectoryUser, bool>? eligibility = null,
+        CancellationToken cancellationToken = default)
     {
         if (!DirectorySearch.TryNormalize(query, out var text))
             return new DirectorySearchResult.QueryTooShort();
@@ -34,10 +36,20 @@ public sealed partial class GraphCorporateDirectory(
         var search = $"\"displayName:{term}\" OR \"mail:{term}\" OR \"userPrincipalName:{term}\"";
         var url = $"{UsersUrl}?$search={Uri.EscapeDataString(search)}&$select={Select}" +
                   $"&$top={DirectorySearch.MaximumResults}&$orderby=displayName&$count=true";
-        var outcome = await GetUsersAsync(url, cancellationToken);
-        return outcome.Reason is { } reason
-            ? new DirectorySearchResult.Unavailable(reason)
-            : new DirectorySearchResult.Found(DirectorySearch.Order(outcome.Users));
+        var matches = new List<DirectoryUser>();
+        while (true)
+        {
+            var outcome = await GetUsersAsync(url, cancellationToken);
+            if (outcome.Reason is { } reason)
+                return new DirectorySearchResult.Unavailable(reason);
+            matches.AddRange(eligibility is null ? outcome.Users : outcome.Users.Where(eligibility));
+            if (eligibility is null || matches.Count >= DirectorySearch.MaximumResults || outcome.NextLink is null)
+                return new DirectorySearchResult.Found(DirectorySearch.Order(matches));
+            if (!Uri.TryCreate(outcome.NextLink, UriKind.Absolute, out var next) ||
+                next.GetLeftPart(UriPartial.Authority) != "https://graph.microsoft.com")
+                throw new InvalidOperationException("Microsoft Graph returned an invalid users continuation URL.");
+            url = next.AbsoluteUri;
+        }
     }
 
     public async Task<DirectoryLookupResult> FindByEmailAsync(string email, CancellationToken cancellationToken = default)
@@ -113,7 +125,7 @@ public sealed partial class GraphCorporateDirectory(
             using var response = await httpClient.SendAsync(request, timeout.Token);
             EnsureSuccess(response, "users");
             var page = await response.Content.ReadFromJsonAsync<UsersPage>(Json, timeout.Token);
-            return new UsersOutcome(page?.Value ?? [], null);
+            return new UsersOutcome(page?.Value ?? [], null, page?.NextLink);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -195,9 +207,10 @@ public sealed partial class GraphCorporateDirectory(
         public bool IsValidAt(DateTimeOffset now) => now < RefreshAt;
     }
 
-    private sealed record UsersOutcome(IReadOnlyList<DirectoryUser> Users, DirectoryUnavailableReason? Reason);
+    private sealed record UsersOutcome(IReadOnlyList<DirectoryUser> Users, DirectoryUnavailableReason? Reason,
+        string? NextLink = null);
 
-    private sealed record UsersPage(DirectoryUser[] Value);
+    private sealed record UsersPage(DirectoryUser[] Value, [property: JsonPropertyName("@odata.nextLink")] string? NextLink);
 
     private sealed record TokenResponse(
         [property: System.Text.Json.Serialization.JsonPropertyName("access_token")] string AccessToken,

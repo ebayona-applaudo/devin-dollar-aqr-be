@@ -157,6 +157,22 @@ public sealed class BuildingCreationTests(BackendFixtures fixtures, ITestOutputH
     }
 
     [Fact]
+    public async Task Candidate_search_filters_ineligible_users_before_applying_the_result_limit()
+    {
+        var ineligible = Enumerable.Range(0, 20).Select(number => new DirectoryUser(number.ToString(),
+            $"Employee {number:D2}", null, null, null, $"other{number}@{(number % 2 == 0 ? "dollarcity.com" : "example.com")}",
+            null, number % 2 != 0));
+        var candidate = new DirectoryUser("eligible", "Employee Z", "Employee", "Z", NewEmployee, NewEmployee, null, true);
+        await using var app = await StartAsync(new FakeCorporateDirectory([..ineligible, candidate]));
+        using var client = await ClientAsync(app);
+
+        var answer = await client.GetFromJsonAsync<JsonElement>($"{Path}/admin-candidates?search=employee");
+
+        Assert.Equal(1, answer.GetProperty("total").GetInt32());
+        Assert.Equal(NewEmployee, Assert.Single(answer.GetProperty("results").EnumerateArray()).GetProperty("email").GetString());
+    }
+
+    [Fact]
     public async Task Concurrent_creates_allocate_distinct_codes()
     {
         await using var app = await StartAsync();

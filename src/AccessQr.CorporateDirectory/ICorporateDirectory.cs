@@ -4,7 +4,11 @@ namespace AccessQr.CorporateDirectory;
 public interface ICorporateDirectory
 {
     /// <summary>Case-insensitive match on display name (partial), and on mail and user principal name from the start, as Graph <c>$search</c> does.</summary>
-    Task<DirectorySearchResult> SearchAsync(string query, CancellationToken cancellationToken = default);
+    /// <param name="query">Directory search text.</param>
+    /// <param name="eligibility">Optional caller filter applied before the result limit.</param>
+    /// <param name="cancellationToken">Cancels the directory search.</param>
+    Task<DirectorySearchResult> SearchAsync(string query, Func<DirectoryUser, bool>? eligibility = null,
+        CancellationToken cancellationToken = default);
 
     /// <summary>Exact, case-insensitive match on mail or user principal name.</summary>
     Task<DirectoryLookupResult> FindByEmailAsync(string email, CancellationToken cancellationToken = default);

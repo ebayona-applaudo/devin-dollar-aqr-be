@@ -64,12 +64,13 @@ public static class BuildingEndpoints
     {
         if (!DirectorySearch.TryNormalize(search, out var query))
             return Error(400, "QUERY_TOO_SHORT");
-        var result = await directory.SearchAsync(query, cancellationToken);
+        var result = await directory.SearchAsync(query, user => EmployeeEmail(user, options.Value) is not null,
+            cancellationToken);
         if (result is DirectorySearchResult.Unavailable unavailable)
             return DirectoryError(unavailable.Reason);
         if (result is not DirectorySearchResult.Found found)
             return Error(400, "QUERY_TOO_SHORT");
-        var results = DirectorySearch.Order(found.Users.Where(user => EmployeeEmail(user, options.Value) is not null))
+        var results = found.Users
             .Select(user => new
             {
                 DirectoryId = user.Id, Name = user.DisplayName, FirstName = user.GivenName, LastName = user.Surname,
