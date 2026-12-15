@@ -91,7 +91,7 @@ public sealed class NotificationDelivery
         notification.Finish(error is null ? NotificationStatus.Sent : NotificationStatus.PermanentlyFailed, error);
         db.Attempts.Add(new NotificationAttempt(notification, template.Version, notification.SendingStartedAt ?? at, error));
         NotificationService.AppendAudit(_audit, db, notification,
-            error is null ? "NOTIFICATION_SENT" : "NOTIFICATION_FAILED");
+            error is null ? "NOTIFICATION_SENT" : "NOTIFICATION_FAILED", template.Version);
         await db.SaveChangesAsync(CancellationToken.None);
 
         if (error is not null)

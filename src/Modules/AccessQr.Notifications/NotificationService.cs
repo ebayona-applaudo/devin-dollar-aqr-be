@@ -41,6 +41,22 @@ public sealed class NotificationService
     {
         // The calling Wolverine handler owns the producer transaction and enrolled message context.
         await using var db = await JoinAsync(producer, cancellationToken);
+        if (request.IdempotencyKey is { } key)
+        {
+            if (string.IsNullOrWhiteSpace(key) || key.Length > 128 || request.Recipient.Address is null)
+                throw new ArgumentException("An idempotency key requires one recipient and 1–128 characters.", nameof(request));
+
+            var resource = $"accessqr-notification-enqueue:{key}";
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                DECLARE @result int;
+                EXEC @result = sys.sp_getapplock @Resource={resource}, @LockMode='Exclusive', @LockOwner='Transaction';
+                IF @result < 0 THROW 51000, 'Could not acquire notification enqueue lock.', 1;
+                """, cancellationToken);
+            var existing = await db.Notifications.SingleOrDefaultAsync(item => item.IdempotencyKey == key, cancellationToken);
+            if (existing is not null)
+                return [Result(existing)];
+        }
+
         var addresses = request.Recipient.Address is { } address
             ? [address] : await _administrators.ResolveAsync(producer, cancellationToken);
         var notifications = await PrepareAsync(db, request, addresses, persistData: true, cancellationToken);
@@ -64,7 +80,9 @@ public sealed class NotificationService
             return false;
 
         var notification = await db.Notifications.SingleAsync(item => item.Id == id, cancellationToken);
-        AppendAudit(db, notification, "NOTIFICATION_CANCELLED");
+        var version = await db.Templates.Where(item => item.Id == notification.TemplateId)
+            .Select(item => (int?)item.Version).SingleOrDefaultAsync(cancellationToken);
+        AppendAudit(_audit, db, notification, "NOTIFICATION_CANCELLED", version);
         await db.SaveChangesAsync(cancellationToken);
         return true;
     }
@@ -107,13 +125,13 @@ public sealed class NotificationService
             var data = status == NotificationStatus.Pending && persistData
                 ? _protector.Protect(BuildData(request).GetRawText()) : null;
             var notification = new Notification(request.Type, template?.Id, recipient, data,
-                offset, request.Trigger, _clock.UtcNow, status, reason);
+                offset, request.Trigger, _clock.UtcNow, status, reason, persistData ? request.IdempotencyKey : null);
             db.Notifications.Add(notification);
-            AppendAudit(db, notification, "NOTIFICATION_ENQUEUED");
+            AppendAudit(_audit, db, notification, "NOTIFICATION_ENQUEUED", template?.Version);
             if (status == NotificationStatus.Suppressed)
-                AppendAudit(db, notification, "NOTIFICATION_SUPPRESSED");
+                AppendAudit(_audit, db, notification, "NOTIFICATION_SUPPRESSED", template?.Version);
             if (status == NotificationStatus.Undeliverable)
-                AppendAudit(db, notification, "NOTIFICATION_FAILED");
+                AppendAudit(_audit, db, notification, "NOTIFICATION_FAILED", template?.Version);
             result.Add(notification);
         }
 
@@ -152,12 +170,11 @@ public sealed class NotificationService
         }
     }
 
-    private void AppendAudit(NotificationsDbContext db, Notification notification, string action) =>
-        AppendAudit(_audit, db, notification, action);
-
-    internal static void AppendAudit(IAuditWriter audit, NotificationsDbContext db, Notification notification, string action) =>
+    internal static void AppendAudit(IAuditWriter audit, NotificationsDbContext db, Notification notification,
+        string action, int? templateVersion) =>
         audit.Append(db, new AuditChange(notification.Actor, action, "NOTIFICATION", notification.Id.ToString(),
-            null, JsonSerializer.Serialize(new { Type = notification.Type.ToString(), notification.TemplateId,
+            null, JsonSerializer.Serialize(new { Type = NotificationTypeCode.For(notification.Type), notification.TemplateId,
+                TemplateVersion = templateVersion,
                 Status = notification.Status.ToString(), notification.Reason, notification.Trigger }),
             notification.IpAddress, notification.CorrelationId));
 }
