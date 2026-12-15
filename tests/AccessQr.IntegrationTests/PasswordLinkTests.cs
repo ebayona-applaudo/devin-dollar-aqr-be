@@ -192,6 +192,23 @@ public sealed class PasswordLinkTests(BackendFixtures fixtures, ITestOutputHelpe
     }
 
     [Fact]
+    public async Task Unknown_and_malformed_links_return_invalid_without_creating_password_change_audits()
+    {
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings());
+        using var api = app.GetTestClient();
+        foreach (var value in new[] { "malformed", new string('A', 43) })
+        {
+            using var response = await ChangeAsync(api, LinkPath + value, NewPassword());
+            Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+            Assert.Equal("LINK_INVALID", (await response.Content.ReadFromJsonAsync<ApiError>())?.Error);
+        }
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var audit = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+        Assert.False(await audit.Set<AuditRecord>().AnyAsync(item => item.Action == "Cambio de contraseña"));
+    }
+
+    [Fact]
     public async Task Recovery_is_neutral_and_only_the_Keycloak_origin_passes_preflight()
     {
         await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings());

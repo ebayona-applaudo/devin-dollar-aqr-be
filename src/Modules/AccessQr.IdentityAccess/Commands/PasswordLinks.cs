@@ -125,27 +125,27 @@ public sealed class PasswordLinks(
         var hash = Hash(value);
         var userId = hash is null ? null : await db.PasswordLinks.Where(link => link.Hash == hash)
             .Select(link => (Guid?)link.UserId).SingleOrDefaultAsync(ct);
+        if (userId is not { } id)
+            return new("LINK_INVALID");
 
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await LockUserAsync(id, ct);
+        var link = await db.PasswordLinks.SingleOrDefaultAsync(link => link.Hash == hash, ct);
+        if (link is null)
+            return new("LINK_INVALID");
+
+        var user = await db.Users.SingleOrDefaultAsync(user => user.Id == id, ct);
         outbox.Enroll(db);
-        User? user = null;
-        PasswordLink? link = null;
-        if (userId is { } id)
-        {
-            await LockUserAsync(id, ct);
-            user = await db.Users.SingleOrDefaultAsync(user => user.Id == id, ct);
-            link = await db.PasswordLinks.SingleOrDefaultAsync(link => link.Hash == hash, ct);
-        }
 
         var now = clock.UtcNow;
-        var error = (link?.StateAt(now) ?? PasswordLinkState.INVALID) switch
+        var error = link.StateAt(now) switch
         {
             PasswordLinkState.LOCKED => "ACCOUNT_LOCKED",
             PasswordLinkState.USED => "LINK_USED",
             PasswordLinkState.EXPIRED => "LINK_EXPIRED",
             PasswordLinkState.INVALID => "LINK_INVALID",
             _ when user?.KeycloakId is null || user.Status == UserStatus.Archived
-                || (link!.Purpose == PasswordLinkPurpose.RESET && user.Status != UserStatus.Active) => "LINK_INVALID",
+                || (link.Purpose == PasswordLinkPurpose.RESET && user.Status != UserStatus.Active) => "LINK_INVALID",
             _ when string.IsNullOrWhiteSpace(password) || string.IsNullOrWhiteSpace(confirmation) => "VALIDATION_ERROR",
             _ when !string.Equals(password, confirmation, StringComparison.Ordinal) => "PASSWORD_MISMATCH",
             _ => null
@@ -161,8 +161,8 @@ public sealed class PasswordLinks(
             var firstPassword = user.FirstPasswordAt is null && !await accounts.HasPasswordAsync(keycloakId, ct);
             error = await accounts.SetPasswordAsync(keycloakId, password!, ct);
             if (error is null)
-                await CompleteChangeAsync(user, link!, firstPassword, now, request, ct);
-            else if (link!.RecordFailure(Settings.MaxFailedAttempts))
+                await CompleteChangeAsync(user, link, firstPassword, now, request, ct);
+            else if (link.RecordFailure(Settings.MaxFailedAttempts))
             {
                 if (user.PasswordLinkLockedUntil is not null || await accounts.IsEnabledAsync(keycloakId, ct))
                 {
@@ -179,7 +179,7 @@ public sealed class PasswordLinks(
 
         await RecordChangeAsync(user, link, error, request, ct);
         await outbox.SaveChangesAndFlushMessagesAsync(ct);
-        return error is null ? new(null, link!.Purpose.ToString(), user!.Email) : new(error);
+        return error is null ? new(null, link.Purpose.ToString(), user!.Email) : new(error);
     }
 
     public async Task ExpireLockAsync(ExpirePasswordLinkLock message, CancellationToken ct)
@@ -277,7 +277,7 @@ public sealed class PasswordLinks(
             """, ct);
     }
 
-    private async Task RecordChangeAsync(User? user, PasswordLink? link, string? error,
+    private async Task RecordChangeAsync(User? user, PasswordLink link, string? error,
         PasswordChangeRequestInfo request, CancellationToken ct)
     {
         await db.SaveChangesAsync(ct);
@@ -288,7 +288,7 @@ public sealed class PasswordLinks(
                 {
                     userId = user?.Id,
                     email = user?.Email,
-                    purpose = link?.Purpose.ToString(),
+                    purpose = link.Purpose.ToString(),
                     result = error is null ? "SUCCESS" : "FAILED",
                     reason = error,
                     browser = request.UserAgent
