@@ -4,6 +4,8 @@ using AccessQr.Notifications;
 using AccessQr.Notifications.Domain;
 using MailKit.Net.Smtp;
 using MailKit.Security;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
 using Xunit;
 
@@ -12,6 +14,33 @@ namespace AccessQr.UnitTests;
 public sealed class NotificationRetryTests
 {
     private static readonly DateTimeOffset At = new(2026, 12, 15, 0, 0, 0, TimeSpan.Zero);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Configured_retry_delays_replace_the_default_schedule(bool configureDelays)
+    {
+        var builder = new ConfigurationBuilder().AddJsonFile(Path.Combine(AppContext.BaseDirectory, "appsettings.json"));
+        if (configureDelays)
+        {
+            builder.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Email:RetryDelays:0"] = "00:00:03",
+                ["Email:RetryDelays:1"] = "00:00:07"
+            });
+        }
+
+        var configuration = builder.Build();
+        using var services = new ServiceCollection()
+            .AddSingleton<IConfiguration>(configuration)
+            .AddNotifications(configuration)
+            .BuildServiceProvider();
+        var delays = services.GetRequiredService<IOptions<NotificationOptions>>().Value.RetryDelays;
+
+        Assert.Equal(configureDelays
+            ? [TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(7)]
+            : NotificationOptions.DefaultRetryDelays(), delays);
+    }
 
     [Theory]
     [InlineData("ana@@example", false)]
