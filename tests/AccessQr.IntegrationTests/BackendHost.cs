@@ -71,11 +71,13 @@ internal static class BackendHost
             app.UseForwardedHeaders();
             app.UseAccessQrErrors();
             app.UseCors();
+            app.UseRateLimiter();
             app.UseAuthentication();
             app.UseAuthorization();
             app.UseMiddleware<BackofficePermissionMiddleware>();
             app.MapDefaultEndpoints();
             app.MapSessionEndpoints();
+            app.MapPasswordLinkEndpoints();
             app.MapPermissionEndpoints();
             app.MapVisitFormEndpoints();
             app.MapHikCentralProfileEndpoints();

@@ -63,11 +63,15 @@ var api = builder.AddProject<Projects.AccessQr_Api>("api")
     .WithEnvironment("Smtp__SenderAddress", "noreply@accessqr.example")
     .WithEnvironment("Email__BackofficeBaseUrl", backofficeUrl)
     .WithEnvironment("Email__WebAppBaseUrl", webAppUrl)
+    .WithEnvironment("WebApp__BaseUrl", webAppUrl)
     .WaitFor(mailpit)
     .WithEnvironment("Auth__Authority", ReferenceExpression.Create($"{keycloakUrl}/realms/accessqr"))
     .WithEnvironment("Keycloak__BackendClientSecret", backendClientSecret)
     .WaitFor(keycloak)
     .WithHttpHealthCheck("/health");
+
+keycloak.WithEnvironment("ACCESSQR_PASSWORD_RESET_API_URL",
+    ReferenceExpression.Create($"http://localhost:{api.GetEndpoint("http").Property(EndpointProperty.Port)}"));
 
 if (builder.ExecutionContext.IsRunMode)
 {

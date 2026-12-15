@@ -30,6 +30,7 @@
   <data name="CONFLICT" xml:space="preserve"><value>La solicitud entra en conflicto con el estado actual.</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>Ocurrió un error inesperado.</value></data>
   <data name="REQUEST_ERROR" xml:space="preserve"><value>No se pudo procesar la solicitud.</value></data>
+  <data name="RATE_LIMIT_EXCEEDED" xml:space="preserve"><value>Demasiadas solicitudes. Intenta de nuevo más tarde.</value></data>
   <data name="VISIT_FORM_NAME_REQUIRED" xml:space="preserve"><value>Este campo es obligatorio</value></data>
   <data name="VISIT_FORM_NAME_TOO_LONG" xml:space="preserve"><value>El nombre no puede superar los 100 caracteres.</value></data>
   <data name="VISIT_FORM_DUPLICATE_NAME" xml:space="preserve"><value>Ya existe un campo con este nombre</value></data>
@@ -37,4 +38,12 @@
   <data name="VISIT_FORM_CUSTOM_IMMUTABLE" xml:space="preserve"><value>El tipo de campo no puede cambiar una vez creado.</value></data>
   <data name="EXPORT_TOO_LARGE" xml:space="preserve"><value>La exportación supera el máximo de registros permitido. Aplique más filtros e intente de nuevo.</value></data>
   <data name="EXPORT_TIMEOUT" xml:space="preserve"><value>La exportación tardó demasiado. Aplique más filtros e intente de nuevo.</value></data>
+  <data name="LINK_USED" xml:space="preserve"><value>Este enlace ya fue utilizado</value></data>
+  <data name="LINK_EXPIRED" xml:space="preserve"><value>El enlace de acceso ha expirado</value></data>
+  <data name="LINK_INVALID" xml:space="preserve"><value>El enlace de acceso es inválido. Por favor, solicita uno nuevo</value></data>
+  <data name="ACCOUNT_LOCKED" xml:space="preserve"><value>Tu cuenta ha sido bloqueada temporalmente por seguridad. Por favor, contacta al administrador</value></data>
+  <data name="PASSWORD_MISMATCH" xml:space="preserve"><value>Las contraseñas no coinciden. Verifica que ambos campos sean idénticos.</value></data>
+  <data name="PASSWORD_REUSED" xml:space="preserve"><value>La nueva contraseña no puede ser igual a una contraseña utilizada anteriormente. Ingresa una diferente.</value></data>
+  <data name="PASSWORD_BANNED_WORD" xml:space="preserve"><value>La contraseña contiene una palabra no permitida. Por favor, elige una contraseña diferente.</value></data>
+  <data name="PASSWORD_POLICY" xml:space="preserve"><value>La contraseña no cumple con los requisitos de seguridad. Verifica los criterios marcados arriba</value></data>
 </root>

@@ -10,6 +10,7 @@ public sealed class IdentityAccessDbContext(DbContextOptions<IdentityAccessDbCon
     public const string Schema = "identity_access";
 
     public DbSet<User> Users => Set<User>();
+    public DbSet<PasswordLink> PasswordLinks => Set<PasswordLink>();
     public DbSet<BackofficeRole> BackofficeRoles => Set<BackofficeRole>();
     public DbSet<PermissionModule> PermissionModules => Set<PermissionModule>();
     public DbSet<Permission> Permissions => Set<Permission>();
@@ -35,6 +36,13 @@ public sealed class IdentityAccessDbContext(DbContextOptions<IdentityAccessDbCon
         user.HasIndex(u => u.KeycloakId).IsUnique().HasFilter("[KeycloakId] IS NOT NULL");
         user.HasMany(u => u.Roles).WithOne().HasForeignKey(link => link.UserId).OnDelete(DeleteBehavior.Cascade);
         user.Navigation(u => u.Roles).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        var passwordLink = modelBuilder.Entity<PasswordLink>();
+        passwordLink.Property(item => item.Hash).HasMaxLength(64).IsFixedLength().IsUnicode(false);
+        passwordLink.HasIndex(item => item.Hash).IsUnique();
+        passwordLink.HasIndex(item => item.UserId);
+        passwordLink.Property(item => item.Purpose).HasConversion<string>().HasMaxLength(16);
+        passwordLink.HasOne<User>().WithMany().HasForeignKey(item => item.UserId);
 
         var link = modelBuilder.Entity<UserRole>();
         link.ToTable("UserRoles");

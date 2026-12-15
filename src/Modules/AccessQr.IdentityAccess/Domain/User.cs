@@ -51,6 +51,8 @@ public sealed class User : Entity
     public DateTimeOffset? ArchivedAt { get; private set; }
     public string? KeycloakId { get; private set; }
     public DateTimeOffset? LastLoginAt { get; private set; }
+    public DateTimeOffset? FirstPasswordAt { get; private set; }
+    public DateTimeOffset? PasswordLinkLockedUntil { get; private set; }
     public IReadOnlyCollection<UserRole> Roles => _roles;
 
     public static User ProvisionDollarcityEmployee(string email, string givenName, string surname, DateTimeOffset createdAt) =>
@@ -67,6 +69,12 @@ public sealed class User : Entity
         KeycloakId = keycloakId;
         LastLoginAt = signedInAt;
     }
+
+    internal void LinkKeycloakAccount(string keycloakId) => KeycloakId = keycloakId;
+
+    internal void RecordFirstPassword(DateTimeOffset at) => FirstPasswordAt ??= at;
+
+    internal void SetPasswordLinkLock(DateTimeOffset? until) => PasswordLinkLockedUntil = until;
 }
 
 public sealed class UserRole(Guid userId, Guid roleId)
