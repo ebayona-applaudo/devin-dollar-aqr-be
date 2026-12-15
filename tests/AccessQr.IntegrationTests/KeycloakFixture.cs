@@ -87,6 +87,7 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
             .WithResourceMapping(new FileInfo(MappersJar), "/opt/keycloak/providers/")
             .WithEnvironment("ACCESSQR_SMTP_HOST", "mailpit")
             .WithEnvironment("ACCESSQR_SMTP_PORT", "1025")
+            .WithEnvironment("ACCESSQR_SSO_SESSION_IDLE_SECONDS", "1800")
             .WithEnvironment("ACCESSQR_BACKOFFICE_URL", RedirectUri.TrimEnd('/'))
             .WithEnvironment("ACCESSQR_WEBAPP_URL", "http://localhost:5174")
             .WithEnvironment("ACCESSQR_MICROSOFT_BROWSER_URL", BaseUrl.ToString().TrimEnd('/'))
