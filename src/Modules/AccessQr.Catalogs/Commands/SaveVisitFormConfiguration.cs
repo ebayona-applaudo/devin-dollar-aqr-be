@@ -1,4 +1,5 @@
 using System.Text.Json;
+using AccessQr.Catalogs.Domain;
 using AccessQr.Catalogs.Persistence;
 using AccessQr.Catalogs.Queries;
 using AccessQr.SharedKernel.Audit;
@@ -7,8 +8,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AccessQr.Catalogs.Commands;
 
-public sealed record VisitFormSaveRequest(int? Version, VisitFormFieldUpdate?[]? Fields);
+public sealed record VisitFormSaveRequest(int? Version, VisitFormFieldUpdate?[]? Fields,
+    VisitFormCustomFieldUpdate?[]? CustomFields = null);
 public sealed record VisitFormFieldUpdate(string? Key, bool? Enabled, bool? Required);
+public sealed record VisitFormCustomFieldUpdate(Guid? Id, string? Section, string? Name, string? Type,
+    bool? Enabled, bool? Required);
 public sealed record VisitFormIssue(string Field, string Code);
 public sealed record VisitFormSaveResult(VisitFormResult? Value, IReadOnlyList<VisitFormIssue> Issues,
     bool Conflict = false);
@@ -22,7 +26,9 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
     {
         var configuration = await db.VisitFormConfigurations.Include(row => row.Fields).SingleAsync(cancellationToken);
         var predefined = configuration.Fields.Where(field => field.Predefined)
-            .ToDictionary(field => field.Key, StringComparer.Ordinal);
+            .ToDictionary(field => field.Key!, StringComparer.Ordinal);
+        var custom = configuration.Fields.Where(field => !field.Predefined && field.DeletedAt is null)
+            .ToDictionary(field => field.Id);
         var updates = new Dictionary<string, VisitFormFieldUpdate>(StringComparer.Ordinal);
         var issues = new List<VisitFormIssue>();
         if (request.Version is null)
@@ -42,14 +48,17 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
         }
         foreach (var key in predefined.Keys.Where(key => !updates.ContainsKey(key)))
             issues.Add(new(key, "VISIT_FORM_MISSING_FIELD"));
+        if (request.CustomFields is not null)
+            ValidateCustomFields(request.CustomFields, custom, predefined.Values, issues);
         if (issues.Count > 0)
             return new(null, issues.Distinct().ToArray());
 
         if (request.Version != configuration.Version)
             return new(null, [], Conflict: true);
 
-        var before = new List<FieldFlags>();
-        var after = new List<FieldFlags>();
+        var before = new List<object>();
+        var after = new List<object>();
+        var now = clock.UtcNow;
         foreach (var (key, update) in updates)
         {
             var field = predefined[key];
@@ -57,15 +66,51 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
             var required = update.Required!.Value;
             if (field.Enabled == enabled && field.Required == required)
                 continue;
-            before.Add(new(key, field.Enabled, field.Required));
-            after.Add(new(key, enabled, required));
+            before.Add(new FieldFlags(key, field.Enabled, field.Required));
+            after.Add(new FieldFlags(key, enabled, required));
             field.SetFlags(enabled, required);
         }
-        if (before.Count > 0)
+        if (request.CustomFields is not null)
         {
-            configuration.RecordUpdate(clock.UtcNow, actor);
+            var order = configuration.Fields.Max(field => field.Order);
+            foreach (var update in request.CustomFields)
+            {
+                var name = update!.Name!.Trim();
+                var enabled = update.Enabled!.Value;
+                var required = update.Required!.Value;
+                if (update.Id is { } id)
+                {
+                    var field = custom[id];
+                    custom.Remove(id);
+                    if (field.Name == name && field.Enabled == enabled && field.Required == required)
+                        continue;
+                    before.Add(CustomSnapshot(field));
+                    field.Rename(name);
+                    field.SetFlags(enabled, required);
+                    after.Add(CustomSnapshot(field));
+                }
+                else
+                {
+                    var field = VisitFormField.CreateCustom(configuration.Id, update.Section!, name, update.Type!,
+                        ++order, now);
+                    field.SetFlags(enabled, required);
+                    configuration.Fields.Add(field);
+                    db.Add(field);
+                    after.Add(CustomSnapshot(field));
+                }
+            }
+            foreach (var field in custom.Values)
+            {
+                before.Add(CustomSnapshot(field));
+                field.Delete(now);
+            }
+        }
+
+        if (before.Count > 0 || after.Count > 0)
+        {
+            configuration.RecordUpdate(now, actor);
             audit.Append(db, new AuditChange(actor.ToString(), "VISIT_FORM_CONFIGURATION_UPDATED",
-                nameof(Domain.VisitFormConfiguration), configuration.Id.ToString(),
+                nameof(VisitFormConfiguration), configuration.Id.ToString(),
                 JsonSerializer.Serialize(before, JsonSerializerOptions.Web),
                 JsonSerializer.Serialize(after, JsonSerializerOptions.Web), ipAddress, correlationId));
             try
@@ -80,6 +125,58 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
 
         return new(VisitFormResult.From(configuration), []);
     }
+
+    private static void ValidateCustomFields(VisitFormCustomFieldUpdate?[] updates,
+        Dictionary<Guid, VisitFormField> stored, IEnumerable<VisitFormField> predefined, List<VisitFormIssue> issues)
+    {
+        var names = predefined.Select(field => field.Name.Trim()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ids = new HashSet<Guid>();
+        for (var index = 0; index < updates.Length; index++)
+        {
+            var update = updates[index];
+            var path = $"customFields[{index}]";
+            if (update is null)
+            {
+                issues.Add(new(path, "INVALID_FIELD"));
+                continue;
+            }
+
+            var name = update.Name?.Trim();
+            if (string.IsNullOrEmpty(name))
+                issues.Add(new($"{path}.name", "VISIT_FORM_NAME_REQUIRED"));
+            else if (update.Name!.Length > 100)
+                issues.Add(new($"{path}.name", "VISIT_FORM_NAME_TOO_LONG"));
+            else if (!names.Add(name))
+                issues.Add(new($"{path}.name", "VISIT_FORM_DUPLICATE_NAME"));
+
+            var typeError = string.IsNullOrWhiteSpace(update.Type) ? "VISIT_FORM_TYPE_REQUIRED"
+                : update.Type is not ("TEXT" or "DATE" or "NUMBER") ? "INVALID_FIELD" : null;
+            if (typeError is not null)
+                issues.Add(new($"{path}.type", typeError));
+            if (update.Enabled is null)
+                issues.Add(new($"{path}.enabled", "INVALID_FIELD"));
+            if (update.Required is null)
+                issues.Add(new($"{path}.required", "INVALID_FIELD"));
+            else if (update.Enabled == false && update.Required == true)
+                issues.Add(new($"{path}.required", "VISIT_FORM_REQUIRED_DISABLED"));
+
+            if (update.Id is { } id)
+            {
+                if (!stored.TryGetValue(id, out var field))
+                    issues.Add(new($"{path}.id", "VISIT_FORM_UNKNOWN_FIELD"));
+                else if (!ids.Add(id))
+                    issues.Add(new($"{path}.id", "VISIT_FORM_DUPLICATE_FIELD"));
+                else if (typeError is null && (field.Section != update.Section || field.Type != update.Type))
+                    issues.Add(new(field.Section != update.Section ? $"{path}.section" : $"{path}.type",
+                        "VISIT_FORM_CUSTOM_IMMUTABLE"));
+            }
+            else if (update.Section is not ("BASIC" or "VISIT_DETAILS"))
+                issues.Add(new($"{path}.section", "INVALID_FIELD"));
+        }
+    }
+
+    private static object CustomSnapshot(VisitFormField field) =>
+        new { field.Id, field.Section, field.Name, field.Type, field.Enabled, field.Required };
 
     private sealed record FieldFlags(string Key, bool Enabled, bool Required);
 }
