@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace AccessQr.Notifications.Persistence.Migrations
 {
     [DbContext(typeof(NotificationsDbContext))]
-    [Migration("20261215012433_AddAdminAlertEmails")]
+    [Migration("20261215014112_AddAdminAlertEmails")]
     partial class AddAdminAlertEmails
     {
         /// <inheritdoc />

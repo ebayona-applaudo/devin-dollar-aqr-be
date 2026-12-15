@@ -13,8 +13,8 @@ public enum NotificationType
     REQUEST_REJECTED,
     VisitorQrCode,
     QR_GENERATION_FAILED,
-    PasswordReset,
-    PasswordChangeConfirmation,
+    PASSWORD_RESET,
+    PASSWORD_CHANGED,
     HIKCENTRAL_PROFILE_SYNC_RESULT,
     DeliveryPermanentlyFailed,
     EmailServiceDegraded

@@ -29,4 +29,8 @@ public interface ISystemAdministratorRecipients
 
 public sealed record NotificationResult(Guid Id, NotificationStatus Status, string? Reason);
 
+public sealed record PasswordEmailRecipient(Guid UserId, string Email, string FirstName, string LastName);
+
+public sealed record PasswordEmailQueueResult(bool IsEligible, NotificationResult? Notification);
+
 public sealed record InlineQrImage(ReadOnlyMemory<byte> Png, string ContentId, string FileName);
