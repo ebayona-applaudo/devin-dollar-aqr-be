@@ -8,6 +8,7 @@ using System.Text.Json;
 using AccessQr.Audit.Commands;
 using AccessQr.Audit.Domain;
 using AccessQr.Audit.Persistence;
+using AccessQr.IdentityAccess.Domain;
 using AccessQr.IdentityAccess.Persistence;
 using AccessQr.SharedKernel.Audit;
 using Microsoft.AspNetCore.Builder;
@@ -18,11 +19,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Wolverine;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace AccessQr.IntegrationTests;
 
 [Collection(BackendCollection.Name)]
-public sealed class LoginRecordTests(BackendFixtures fixtures)
+public sealed class LoginRecordTests(BackendFixtures fixtures, ITestOutputHelper output)
 {
     private KeycloakFixture Keycloak => fixtures.Keycloak;
 
@@ -75,6 +77,46 @@ public sealed class LoginRecordTests(BackendFixtures fixtures)
         await using var scope = app.Services.CreateAsyncScope();
         var count = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().LoginRecords.CountAsync();
         Assert.Equal(1, count);
+    }
+
+    [Theory]
+    [InlineData("no.role@dollarcity.com", false)]
+    [InlineData("inactive.user@dollarcity.com", false)]
+    [InlineData("building.admin@dollarcity.com", false)]
+    [InlineData("bo.limited@dollarcity.com", true)]
+    public async Task Backoffice_sign_in_without_effective_permissions_is_recorded_as_denied(string email, bool archive)
+    {
+        var token = (await Keycloak.SignInEmployeeAsync(email)).Token;
+        await using var app = await StartBackendAsync(fixtures.NewDatabase(), useTestServer: false);
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        await using var scope = app.Services.CreateAsyncScope();
+        if (archive)
+        {
+            var identity = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+            await identity.Users.Where(user => user.Email == email)
+                .ExecuteUpdateAsync(update => update.SetProperty(user => user.Status, UserStatus.Archived));
+        }
+
+        using var session = await SendSessionAsync(client, token);
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        var sessionUser = await session.Content.ReadFromJsonAsync<JsonElement>();
+        var userId = sessionUser.GetProperty("id").GetGuid();
+        using var permissionsRequest = new HttpRequestMessage(HttpMethod.Get, "/api/v1/me/permissions");
+        permissionsRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var permissions = await client.SendAsync(permissionsRequest);
+        Assert.Equal(HttpStatusCode.OK, permissions.StatusCode);
+        var snapshot = await permissions.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Empty(snapshot.GetProperty("permissions").EnumerateArray());
+        Assert.Equal(userId, snapshot.GetProperty("userId").GetGuid());
+
+        using var retry = await SendSessionAsync(client, token);
+        Assert.Equal(HttpStatusCode.OK, retry.StatusCode);
+        var record = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().LoginRecords
+            .AsNoTracking().SingleAsync(entry => entry.UserId == userId);
+        Assert.Equal(LoginPlatforms.BackOffice, record.Platform);
+        Assert.Equal("Sin permisos", record.Result);
+        output.WriteLine($"{email}: POST /api/v1/auth/session {(int)session.StatusCode}, " +
+            $"GET /api/v1/me/permissions {(int)permissions.StatusCode} permissions=[], login result: {record.Result}");
     }
 
     [Fact]
