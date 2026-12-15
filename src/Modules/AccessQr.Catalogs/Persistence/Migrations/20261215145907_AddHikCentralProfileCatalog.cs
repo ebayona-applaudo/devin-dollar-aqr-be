@@ -100,30 +100,6 @@ namespace AccessQr.Catalogs.Persistence.Migrations
                 table: "HikCentralProfileSyncRuns",
                 columns: new[] { "Result", "EndedAt" });
 
-            var seedTime = new DateTimeOffset(2026, 12, 15, 0, 0, 0, TimeSpan.Zero);
-            migrationBuilder.InsertData(
-                schema: "catalogs",
-                table: "HikCentralProfiles",
-                columns: new[] { "Id", "HikCentralId", "Name", "Description", "SchedulesText", "MetadataJson",
-                    "ElementCount", "SyncState", "CreatedBySync", "CreatedAt", "UpdatedAt" },
-                values: new object[,]
-                {
-                    { new Guid("019b2018-1000-7000-8000-000000000001"), "1", "Pluma", "Acceso vehicular general", "Todos los días: 00:00 - 23:59",
-                        """{"isDefault":0,"timeSchedule":{"indexCode":"1"},"elementList":[{"ID":"1","BaseInfo":{"ElementType":6,"Name":"Door 1","AreaName":"Area 1","AreaID":1}}]}""",
-                        1, "ACTIVE", false, seedTime, seedTime },
-                    { new Guid("019b2018-1000-7000-8000-000000000002"), "2", "Molinete", "Acceso peatonal general", "Todos los días: 00:00 - 23:59",
-                        """{"isDefault":0,"timeSchedule":{"indexCode":"1"},"elementList":[{"ID":"2","BaseInfo":{"ElementType":6,"Name":"Door 2","AreaName":"Area 1","AreaID":1}}]}""",
-                        1, "ACTIVE", false, seedTime, seedTime },
-                    { new Guid("019b2018-1000-7000-8000-000000000003"), "3", "Visitantes_SalaReuniones", "", "Lunes a Viernes: 08:00 - 18:00",
-                        """{"isDefault":0,"timeSchedule":{"indexCode":"2"},"elementList":[{"ID":"3","BaseInfo":{"ElementType":6,"Name":"Door 3","AreaName":"Area 1","AreaID":1}}]}""",
-                        1, "ACTIVE", false, seedTime, seedTime },
-                    { new Guid("019b2018-1000-7000-8000-000000000004"), "4", "Visitantes_Showroom", "", "Lunes a Viernes: 08:00 - 18:00",
-                        """{"isDefault":0,"timeSchedule":{"indexCode":"2"},"elementList":[{"ID":"4","BaseInfo":{"ElementType":6,"Name":"Door 4","AreaName":"Area 1","AreaID":1}}]}""",
-                        1, "ACTIVE", false, seedTime, seedTime },
-                    { new Guid("019b2018-1000-7000-8000-000000000005"), "5", "Visitantes_SalaConferencias", "", "N/A",
-                        """{"isDefault":0,"timeSchedule":{"indexCode":"1"},"elementList":[{"ID":"5","BaseInfo":{"ElementType":6,"Name":"Door 5","AreaName":"Area 1","AreaID":1}}]}""",
-                        1, "ACTIVE", false, seedTime, seedTime },
-                });
             migrationBuilder.InsertData(
                 schema: "catalogs",
                 table: "HikCentralExemptProfileNames",

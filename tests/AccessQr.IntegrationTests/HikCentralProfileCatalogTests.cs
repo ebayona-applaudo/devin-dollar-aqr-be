@@ -31,6 +31,10 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
         using var client = await ClientAsync(app, Admin);
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        db.HikCentralProfiles.AddRange(
+            Profile("1", "Pluma"), Profile("2", "Molinete"), Profile("3", "Visitantes_SalaReuniones"),
+            Profile("4", "Visitantes_Showroom"), Profile("5", "Visitantes_SalaConferencias"));
+        await db.SaveChangesAsync();
 
         var exempt = await ReadAsync(client, "NO_APPROVER_REQUIRED");
         Assert.Equal("NO_APPROVER_REQUIRED", exempt.Section);
@@ -91,10 +95,13 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
     public async Task Requires_catalog_permission_before_validation_and_audits_denial()
     {
         await using var app = await StartAsync();
+        await using var scope = app.Services.CreateAsyncScope();
+        var catalogs = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        catalogs.HikCentralProfiles.AddRange(Profile("1", "Pluma"), Profile("2", "Molinete"));
+        await catalogs.SaveChangesAsync();
         using var limited = await ClientAsync(app, Limited);
         Assert.Equal(2, (await ReadAsync(limited, "NO_APPROVER_REQUIRED")).Items.Length);
 
-        await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
         var user = await db.Users.SingleAsync(row => row.Email == "no.role@dollarcity.com");
         var buildings = await db.Permissions.SingleAsync(row =>

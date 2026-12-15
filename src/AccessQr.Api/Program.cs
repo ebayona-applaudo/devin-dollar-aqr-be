@@ -13,6 +13,7 @@ if (app.Environment.IsDevelopment())
 {
     await app.Services.MigrateAccessQrModulesAsync();
     await app.Services.SeedAccessQrAsync();
+    await app.Services.SeedDevelopmentCatalogAsync();
 }
 
 await app.RunAsync();

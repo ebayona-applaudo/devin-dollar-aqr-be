@@ -211,4 +211,11 @@ public static class Infrastructure
             scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
     }
+
+    internal static async Task SeedDevelopmentCatalogAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        await HikCentralDevelopmentSeed.ApplyAsync(scope.ServiceProvider.GetRequiredService<CatalogsDbContext>(),
+            scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
+    }
 }

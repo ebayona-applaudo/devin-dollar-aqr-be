@@ -4,6 +4,7 @@ using System.Text.Json;
 using AccessQr.Api.HikCentral;
 using AccessQr.Catalogs.Persistence;
 using AccessQr.SharedKernel.HikCentral;
+using AccessQr.SharedKernel.Time;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -22,11 +23,17 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
     private const string Remark = "SOL-2026-001 visitor 1";
 
     [Fact]
-    public async Task Catalog_migration_seed_matches_the_mock_visitor_access_levels()
+    public async Task Catalog_development_seed_matches_the_mock_visitor_access_levels()
     {
         await using var backend = await BackendHost.StartAsync(fixtures.NewDatabase());
         await using var scope = backend.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        Assert.Empty(await db.HikCentralProfiles.ToArrayAsync());
+        Assert.Equal(new[] { "Molinete", "Pluma" },
+            await db.HikCentralExemptProfileNames.OrderBy(row => row.Name).Select(row => row.Name).ToArrayAsync());
+        var clock = scope.ServiceProvider.GetRequiredService<IUtcClock>();
+        await HikCentralDevelopmentSeed.ApplyAsync(db, clock);
+        await HikCentralDevelopmentSeed.ApplyAsync(db, clock);
         var profiles = await db.HikCentralProfiles.OrderBy(profile => profile.HikCentralId).ToArrayAsync();
 
         await using var app = await StartClientHostAsync(fixtures.MockBaseUrl);
