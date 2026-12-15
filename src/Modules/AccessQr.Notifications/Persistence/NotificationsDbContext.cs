@@ -12,6 +12,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
     public DbSet<NotificationTemplate> Templates => Set<NotificationTemplate>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<NotificationAttempt> Attempts => Set<NotificationAttempt>();
+    internal DbSet<EmailOutage> EmailOutages => Set<EmailOutage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -43,6 +44,8 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         attempt.Ignore(item => item.Result);
         attempt.HasOne<Notification>().WithMany().HasForeignKey(item => item.NotificationId)
             .OnDelete(DeleteBehavior.Restrict);
+
+        modelBuilder.Entity<EmailOutage>().ToTable("EmailOutages");
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)

@@ -35,6 +35,8 @@ public sealed class Notification : Entity
     public string? IpAddress { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset? SendingStartedAt { get; private set; }
+    public int AttemptCount { get; private set; }
+    public DateTimeOffset? NextRetryAt { get; private set; }
     public NotificationStatus Status { get; private set; }
     public string? Reason { get; private set; }
 
@@ -43,5 +45,15 @@ public sealed class Notification : Entity
         Status = status;
         Reason = reason;
         ProtectedData = null;
+        NextRetryAt = null;
+    }
+
+    internal void RecordAttempt() => AttemptCount++;
+
+    internal void RetryAt(DateTimeOffset at, string? reason)
+    {
+        NextRetryAt = at;
+        SendingStartedAt = null;
+        Reason = reason;
     }
 }
