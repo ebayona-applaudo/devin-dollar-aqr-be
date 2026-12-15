@@ -5,6 +5,7 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="DENIED" xml:space="preserve"><value>You do not have permission to {0}</value></data>
+  <data name="LOGIN_HISTORY_DENIED" xml:space="preserve"><value>You do not have permission to view the sign-in history.</value></data>
   <data name="ROLES_ADMINISTRATION:READ" xml:space="preserve"><value>view</value></data>
   <data name="ROLES_ADMINISTRATION:CREATE" xml:space="preserve"><value>create</value></data>
   <data name="ROLES_ADMINISTRATION:UPDATE" xml:space="preserve"><value>edit</value></data>

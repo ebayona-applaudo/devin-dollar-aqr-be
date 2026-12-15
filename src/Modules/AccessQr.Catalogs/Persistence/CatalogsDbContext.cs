@@ -11,6 +11,7 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
 
     public DbSet<VisitFormConfiguration> VisitFormConfigurations => Set<VisitFormConfiguration>();
     public DbSet<Building> Buildings => Set<Building>();
+    public DbSet<RejectionReason> RejectionReasons => Set<RejectionReason>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -37,5 +38,10 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
         field.Property(row => row.Name).HasMaxLength(200);
         field.Property(row => row.Type).HasMaxLength(50);
         field.HasIndex(row => new { row.ConfigurationId, row.Key }).IsUnique();
+        var reason = modelBuilder.Entity<RejectionReason>();
+        reason.Property(row => row.Code).HasMaxLength(100);
+        reason.Property(row => row.Name).HasMaxLength(200);
+        reason.HasIndex(row => row.Code).IsUnique();
+        reason.HasIndex(row => row.Order).IsUnique();
     }
 }
