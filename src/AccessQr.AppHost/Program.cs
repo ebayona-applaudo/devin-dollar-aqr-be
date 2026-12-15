@@ -22,6 +22,9 @@ var keycloakRoot = Path.Combine(backendRoot, "keycloak");
 const string keycloakBrowserUrl = "http://localhost:8080";
 const string backofficeUrl = "http://localhost:5173";
 const string webAppUrl = "http://localhost:5174";
+// Feeds both the realm's SSO session idle and the web apps' browser idle timeout, so they stay equal.
+var idleTimeoutSeconds = builder.AddParameter("idle-timeout-seconds",
+    builder.Configuration["Parameters:idle-timeout-seconds"] ?? "1800");
 var backendClientSecret = AddSecret("keycloak-backend-client-secret",
     new GenerateParameterDefault { MinLength = 32, Special = false });
 var keycloak = builder.AddKeycloak("keycloak", new Uri(keycloakBrowserUrl).Port)
@@ -32,6 +35,7 @@ var keycloak = builder.AddKeycloak("keycloak", new Uri(keycloakBrowserUrl).Port)
     .WithBindMount(CreateMapperProvider(), "/opt/keycloak/providers/accessqr-mappers.jar", isReadOnly: true)
     .WithEnvironment("ACCESSQR_SMTP_HOST", ReferenceExpression.Create($"{smtp.Property(EndpointProperty.Host)}"))
     .WithEnvironment("ACCESSQR_SMTP_PORT", ReferenceExpression.Create($"{smtp.Property(EndpointProperty.Port)}"))
+    .WithEnvironment("ACCESSQR_SSO_SESSION_IDLE_SECONDS", idleTimeoutSeconds)
     .WithEnvironment("ACCESSQR_BACKOFFICE_URL", backofficeUrl)
     .WithEnvironment("ACCESSQR_WEBAPP_URL", webAppUrl)
     .WithEnvironment("ACCESSQR_MICROSOFT_BROWSER_URL", keycloakBrowserUrl)
@@ -111,10 +115,9 @@ if (!string.IsNullOrWhiteSpace(frontendPath))
             .WithEndpoint("http", endpoint => endpoint.Port = new Uri(url).Port)
             .WithEnvironment("VITE_OIDC_ISSUER_URL", ReferenceExpression.Create($"{keycloakUrl}/realms/accessqr"))
             .WithEnvironment("VITE_OIDC_CLIENT_ID", clientId)
+            .WithEnvironment("VITE_IDLE_TIMEOUT_SECONDS", idleTimeoutSeconds)
             .WaitFor(keycloak)
             .WaitFor(api);
-        if (name == "backoffice")
-            webApp.WithEnvironment("VITE_IDLE_TIMEOUT_SECONDS", builder.Configuration["Backoffice:IdleTimeoutSeconds"] ?? "1800");
         api.WithEnvironment($"Cors__AllowedOrigins__{corsOriginIndex}", webApp.GetEndpoint("http"));
     }
 }

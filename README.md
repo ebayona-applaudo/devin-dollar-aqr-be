@@ -31,6 +31,7 @@ Supply values via user secrets (`dotnet user-secrets set <key> <value> --project
 | AppHost | `Parameters:microsoft-user-password` | Generated and saved on first run; password of every employee of the "Microsoft" stand-in realm |
 | AppHost | `Parameters:tenant-admin-password`, `Parameters:ext-host-password` | Generated and saved on first run; passwords of the local external accounts |
 | AppHost | `Parameters:tenant-admin-otp-secret`, `Parameters:ext-host-otp-secret` | Generated and saved on first run; one-time-code secrets of the external accounts (the authenticator key is the secret in Base32) |
+| AppHost | `Parameters:idle-timeout-seconds` | Optional, default 1800; seconds without activity before a session ends, set as the realm's SSO session idle and as `VITE_IDLE_TIMEOUT_SECONDS` of both web apps |
 | AppHost | `Parameters:keycloak-password`, `Parameters:keycloak-microsoft-client-secret` | Generated and saved on first run; Keycloak `admin` password and broker client secret |
 | AppHost | `Keycloak:PersistData` | `false`; when `true`, Keycloak keeps its data in the `accessqr-keycloak-data` volume |
 | API | `ConnectionStrings:accessqr`, `ConnectionStrings:blobs` | AppHost injects the local resources; explicit SQL connection required when running the API directly |
