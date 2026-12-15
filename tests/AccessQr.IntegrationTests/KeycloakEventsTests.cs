@@ -296,6 +296,42 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures, ITestOutputHel
         }
     }
 
+    [Fact]
+    public async Task Failure_reset_window_is_the_gap_between_attempts_across_sync_runs()
+    {
+        const string email = "ext.host@example.com";
+        const string client = KeycloakFixture.WebAppClient;
+        var now = DateTimeOffset.UtcNow.AddMinutes(-1);
+        var failures = new List<KeycloakAdminEvent>();
+        const string continuousUser = "continuous-user";
+        const string interruptedUser = "interrupted-user";
+        for (var i = 0; i < 6; i++)
+        {
+            failures.Add(Failure(continuousUser, i, now.AddHours(-3 * (6 - i))));
+            failures.Add(Failure(interruptedUser, i, now.AddHours(-13 - (5 - i))));
+        }
+
+        await using var app = await StartBackendAsync(fixtures.NewDatabase(), configureServices: services =>
+            services.AddSingleton<IKeycloakEventsClient>(new RecordedEventsClient(failures)));
+        await InvokeSyncAsync(app);
+        failures.Add(Failure(continuousUser, 6, now));
+        failures.Add(Failure(interruptedUser, 6, now));
+        await InvokeSyncAsync(app);
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var locks = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().LoginRecords.AsNoTracking()
+            .Where(record => record.Result == LoginResults.LockoutActivated).ToListAsync();
+        var locked = Assert.Single(locks);
+        Assert.Equal(7, locked.FailedAttempts);
+        Assert.Equal(DateTimeOffset.FromUnixTimeMilliseconds(now.ToUnixTimeMilliseconds()), locked.OccurredAtUtc);
+        Assert.Equal("198.51.100.1", locked.IpAddress);
+
+        static KeycloakAdminEvent Failure(string user, int attempt, DateTimeOffset time) => new(
+            $"{user}:{attempt}", time.ToUnixTimeMilliseconds(), "LOGIN_ERROR", client, user,
+            user == continuousUser ? "198.51.100.1" : "198.51.100.2",
+            "invalid_user_credentials", new Dictionary<string, string> { ["username"] = email });
+    }
+
     [Fact(Skip = "Keycloak's broker checks realm brute-force state for linked Microsoft users, so SSO is also blocked while locked.")]
     public async Task Wrong_local_passwords_do_not_prevent_Dollarcity_sso()
     {
@@ -606,6 +642,17 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures, ITestOutputHel
         await using var scope = app.Services.CreateAsyncScope();
         var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
         await bus.InvokeAsync(new SyncKeycloakLoginEvents(ScheduleNext: false));
+    }
+
+    private sealed class RecordedEventsClient(List<KeycloakAdminEvent> events) : IKeycloakEventsClient
+    {
+        public Task<IReadOnlyList<KeycloakAdminEvent>> GetEventsAsync(string clientId,
+            IReadOnlyCollection<string> eventTypes, long sinceTimeMs, CancellationToken cancellationToken = default) =>
+            Task.FromResult<IReadOnlyList<KeycloakAdminEvent>>(events.Where(ev => ev.ClientId == clientId
+                && ev.Time >= sinceTimeMs && eventTypes.Contains(ev.Type)).OrderBy(ev => ev.Time).ToArray());
+
+        public Task<string?> GetUserEmailAsync(string userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<string?>(null);
     }
 
     private static async Task SetLockoutTestRealmAsync(HttpClient admin, JsonElement realm,

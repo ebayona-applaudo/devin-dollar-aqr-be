@@ -13,6 +13,7 @@ internal sealed class KeycloakLockoutAudit(AuditDbContext db, IDbContextOutbox o
 {
     public const int FailureLimit = 7;
     public static readonly TimeSpan FailureResetTime = TimeSpan.FromHours(12);
+    public static readonly TimeSpan FailureHistoryWindow = FailureResetTime * (FailureLimit - 1);
 
     private readonly Dictionary<string, AttemptHistory> _histories = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _lastLogins = new(StringComparer.Ordinal);
@@ -58,7 +59,8 @@ internal sealed class KeycloakLockoutAudit(AuditDbContext db, IDbContextOutbox o
             history.Lifecycle.Dequeue();
             if (transition.Result == LoginResults.LockoutActivated)
             {
-                history.LastLock = transition.OccurredAtUtc;
+                history.LastFailure = transition.OccurredAtUtc;
+                history.ReachedLimit = true;
                 history.BlockedUntil = BlockedUntil(transition.OccurredAtUtc);
             }
             else
@@ -67,18 +69,21 @@ internal sealed class KeycloakLockoutAudit(AuditDbContext db, IDbContextOutbox o
             }
         }
 
-        if (occurred < history.BlockedUntil
-            || !history.Failures.TryAdd(failure.KeycloakEventId!, occurred))
+        if (occurred < history.BlockedUntil)
             return;
 
-        foreach (var staleEvent in history.Failures.Where(item => occurred - item.Value > FailureResetTime).ToArray())
-            history.Failures.Remove(staleEvent.Key);
+        if (occurred - history.LastFailure > FailureResetTime)
+            history.Reset();
 
-        if (history.Failures.Count < FailureLimit && occurred - history.LastLock > FailureResetTime)
+        if (!history.Failures.Add(failure.KeycloakEventId!))
+            return;
+
+        history.LastFailure = occurred;
+        if (!history.ReachedLimit && history.Failures.Count < FailureLimit)
             return;
 
         var expiresAt = occurred + lockoutDuration;
-        history.LastLock = occurred;
+        history.ReachedLimit = true;
         history.BlockedUntil = BlockedUntil(occurred);
 
         if (!recordLock)
@@ -110,14 +115,16 @@ internal sealed class KeycloakLockoutAudit(AuditDbContext db, IDbContextOutbox o
     private sealed class AttemptHistory(Queue<LifecycleEvent> lifecycle)
     {
         public Queue<LifecycleEvent> Lifecycle { get; } = lifecycle;
-        public Dictionary<string, DateTimeOffset> Failures { get; } = new(StringComparer.Ordinal);
-        public DateTimeOffset LastLock { get; set; }
+        public HashSet<string> Failures { get; } = new(StringComparer.Ordinal);
+        public DateTimeOffset LastFailure { get; set; }
+        public bool ReachedLimit { get; set; }
         public DateTimeOffset BlockedUntil { get; set; }
 
         public void Reset()
         {
             Failures.Clear();
-            LastLock = default;
+            LastFailure = default;
+            ReachedLimit = false;
             BlockedUntil = default;
         }
     }

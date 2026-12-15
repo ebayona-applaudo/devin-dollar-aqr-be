@@ -302,7 +302,7 @@ public static class SyncKeycloakLoginEventsHandler
                     .SingleOrDefaultAsync(c => c.ClientId == settings.TargetClientId, cancellationToken);
                 var sinceTimeMs = cursor?.LastEventTimeMs ?? 0;
                 var replaySinceTimeMs = Math.Max(0, sinceTimeMs - LookbackWindowMs);
-                var querySinceTimeMs = Math.Max(0, replaySinceTimeMs - (long)KeycloakLockoutAudit.FailureResetTime.TotalMilliseconds);
+                var querySinceTimeMs = Math.Max(0, replaySinceTimeMs - (long)KeycloakLockoutAudit.FailureHistoryWindow.TotalMilliseconds);
                 var retentionCutoffUtc = clock.UtcNow - retention;
 
                 var events = await keycloakEvents.GetEventsAsync(
