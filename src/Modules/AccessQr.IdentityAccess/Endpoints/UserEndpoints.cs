@@ -1,6 +1,9 @@
 using System.Globalization;
+using AccessQr.IdentityAccess.Domain;
 using AccessQr.IdentityAccess.Permissions;
+using AccessQr.IdentityAccess.Persistence;
 using AccessQr.IdentityAccess.Queries;
+using AccessQr.SharedKernel.Csv;
 using AccessQr.SharedKernel.Persistence;
 using AccessQr.SharedKernel.Time;
 using Microsoft.AspNetCore.Builder;
@@ -12,28 +15,63 @@ namespace AccessQr.IdentityAccess.Endpoints;
 
 public static class UserEndpoints
 {
+    private const string Path = "/api/v1/users";
+    private const string ReadPermission = "USERS_ADMINISTRATION:READ";
+    private static readonly CsvColumn<ListUsersHandler.UserRow>[] ExportColumns =
+    [
+        new("ID", row => row.Code),
+        new("Empleado", row => $"{row.FirstName} {row.LastName}".Trim()),
+        new("Correo electrónico", row => row.Email),
+        new("Área", row => row.Department),
+        new("Rol", row => string.Join("; ", row.Roles.Select(role => role.Name))),
+        new("Estado", row => row.ArchivedAt != null ? "Archivado" : row.Status == UserStatus.Active ? "Activo" : "Inactivo"),
+        new("Fecha y hora de creación", row => row.CreatedAt),
+        new("Fecha y hora de Modificación", row => row.UpdatedAt)
+    ];
+
     public static IEndpointRouteBuilder MapUserEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        endpoints.MapGet("/api/v1/users", async (HttpRequest request, IMessageBus bus, UserTimeOffset offset,
+        endpoints.MapGet(Path, async (HttpRequest request, IMessageBus bus, UserTimeOffset offset,
                 CancellationToken cancellationToken) =>
             {
-                var parameters = new ListParameters(request.Query.Select(pair =>
-                    KeyValuePair.Create(pair.Key, pair.Value.Select(value => value ?? string.Empty).ToArray())));
-                var page = parameters.ReadPage(ListUsersHandler.SortKeys);
-                var tab = parameters.FixedValue("tab", "ACTIVE", "INACTIVE", "ARCHIVED") ?? "ACTIVE";
-                var code = parameters.Text("userCodeFilter");
-                if (code?.Any(character => !char.IsAsciiDigit(character)) == true)
-                    throw ListParameters.Invalid("userCodeFilter", "userCodeFilter must contain digits only.");
-                var created = ReadRange(parameters, offset, "createdFromFilter", "createdToFilter");
-                var updated = ReadRange(parameters, offset, "updatedFromFilter", "updatedToFilter");
-                var query = new ListUsers(page, tab, parameters.Text("searchFilter"), code,
-                    parameters.Text("nameFilter"), parameters.Text("emailFilter"), parameters.Text("departmentFilter"),
-                    parameters.Text("roleFilter"), created.From, created.To, updated.From, updated.To);
-
+                var parameters = ReadParameters(request);
+                var query = ReadQuery(parameters, parameters.ReadPage(ListUsersHandler.SortKeys), offset);
                 return TypedResults.Ok(await bus.InvokeAsync<UserListResult>(query, cancellationToken));
             })
-            .RequireBackofficePermission("USERS_ADMINISTRATION:READ");
+            .RequireBackofficePermission(ReadPermission);
+        endpoints.MapGet($"{Path}/export", (HttpContext context, IdentityAccessDbContext db, UserTimeOffset offset,
+                CsvExporter exporter, CancellationToken cancellationToken) =>
+            {
+                var parameters = ReadParameters(context.Request);
+                var query = ReadQuery(parameters, parameters.ReadSort(ListUsersHandler.SortKeys), offset);
+                var tab = query.Tab switch
+                {
+                    "INACTIVE" => "Inactivos",
+                    "ARCHIVED" => "Archivados",
+                    _ => "Activos"
+                };
+                return exporter.ExportAsync(context, db, ListUsersHandler.ExportRows(query, db),
+                    new CsvExport<ListUsersHandler.UserRow>("Usuarios", tab, ExportColumns), cancellationToken);
+            })
+            .RequireBackofficePermission(ReadPermission);
         return endpoints;
+    }
+
+    private static ListParameters ReadParameters(HttpRequest request) =>
+        new(request.Query.Select(pair =>
+            KeyValuePair.Create(pair.Key, pair.Value.Select(value => value ?? string.Empty).ToArray())));
+
+    private static ListUsers ReadQuery(ListParameters parameters, ListPage page, UserTimeOffset offset)
+    {
+        var tab = parameters.FixedValue("tab", "ACTIVE", "INACTIVE", "ARCHIVED") ?? "ACTIVE";
+        var code = parameters.Text("userCodeFilter");
+        if (code?.Any(character => !char.IsAsciiDigit(character)) == true)
+            throw ListParameters.Invalid("userCodeFilter", "userCodeFilter must contain digits only.");
+        var created = ReadRange(parameters, offset, "createdFromFilter", "createdToFilter");
+        var updated = ReadRange(parameters, offset, "updatedFromFilter", "updatedToFilter");
+        return new ListUsers(page, tab, parameters.Text("searchFilter"), code,
+            parameters.Text("nameFilter"), parameters.Text("emailFilter"), parameters.Text("departmentFilter"),
+            parameters.Text("roleFilter"), created.From, created.To, updated.From, updated.To);
     }
 
     private static (DateTimeOffset? From, DateTimeOffset? To) ReadRange(ListParameters parameters,
