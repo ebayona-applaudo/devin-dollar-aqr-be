@@ -146,5 +146,13 @@ public sealed class LoginRecordUnitTests
         var loginSuccess = KeycloakLoginEventMapper.Map(new KeycloakAdminEvent(
             "ev-6", time, "LOGIN", "accessqr-webapp", "kc-1", "198.51.100.5", null, null));
         Assert.Null(loginSuccess);
+
+        var oversized = KeycloakLoginEventMapper.Map(new KeycloakAdminEvent(
+            null, time, "LOGIN_ERROR", "accessqr-webapp", null, new string('9', 90), "user_not_found",
+            new Dictionary<string, string> { ["username"] = new string('x', 400) + "@example.com" }));
+        Assert.NotNull(oversized);
+        Assert.Equal(KeycloakLoginEventMapper.MaxEmailLength, oversized.Email.Length);
+        Assert.Equal(KeycloakLoginEventMapper.MaxIpAddressLength, oversized.IpAddress.Length);
+        Assert.True(oversized.EventId.Length <= KeycloakLoginEventMapper.MaxEventIdLength);
     }
 }

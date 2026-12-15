@@ -1,5 +1,7 @@
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using AccessQr.Audit.Domain;
@@ -164,6 +166,10 @@ public sealed record MappedKeycloakLoginEvent(
 
 public static class KeycloakLoginEventMapper
 {
+    public const int MaxEmailLength = 256;
+    public const int MaxIpAddressLength = 64;
+    public const int MaxEventIdLength = 128;
+
     public static readonly string[] TrackedEventTypes = ["LOGIN_ERROR"];
 
     public static MappedKeycloakLoginEvent? Map(KeycloakAdminEvent ev)
@@ -171,9 +177,10 @@ public static class KeycloakLoginEventMapper
         if (!string.Equals(ev.Type, "LOGIN_ERROR", StringComparison.Ordinal))
             return null;
 
-        var username = ev.Details is not null && ev.Details.TryGetValue("username", out var rawUsername)
-            ? rawUsername?.Trim() ?? string.Empty
+        var rawUsername = ev.Details is not null && ev.Details.TryGetValue("username", out var detailUsername)
+            ? detailUsername?.Trim() ?? string.Empty
             : string.Empty;
+        var username = Truncate(rawUsername, MaxEmailLength);
 
         string? result;
         if (string.IsNullOrWhiteSpace(username))
@@ -194,10 +201,15 @@ public static class KeycloakLoginEventMapper
             return null;
         }
 
-        var eventId = !string.IsNullOrWhiteSpace(ev.Id)
+        var rawEventId = !string.IsNullOrWhiteSpace(ev.Id)
             ? ev.Id.Trim()
-            : $"{ev.Time}:{ev.Type}:{ev.ClientId}:{ev.UserId}:{username}:{ev.Error}";
-        var ipAddress = string.IsNullOrWhiteSpace(ev.IpAddress) ? "unknown" : ev.IpAddress.Trim();
+            : $"{ev.Time}:{ev.Type}:{ev.ClientId}:{ev.UserId}:{rawUsername}:{ev.Error}";
+        var eventId = rawEventId.Length <= MaxEventIdLength
+            ? rawEventId
+            : Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawEventId)));
+        var ipAddress = string.IsNullOrWhiteSpace(ev.IpAddress)
+            ? "unknown"
+            : Truncate(ev.IpAddress.Trim(), MaxIpAddressLength);
 
         return new MappedKeycloakLoginEvent(
             eventId,
@@ -209,6 +221,9 @@ public static class KeycloakLoginEventMapper
             ipAddress,
             LoginUserAgents.KeycloakEvent);
     }
+
+    private static string Truncate(string value, int maxLength) =>
+        value.Length <= maxLength ? value : value[..maxLength];
 }
 
 public static class SyncKeycloakLoginEventsHandler
