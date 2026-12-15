@@ -50,10 +50,11 @@ public sealed class IdentityAccessDbContext(DbContextOptions<IdentityAccessDbCon
         link.HasOne<BackofficeRole>().WithMany().HasForeignKey(l => l.RoleId).OnDelete(DeleteBehavior.Restrict);
 
         var role = modelBuilder.Entity<BackofficeRole>();
-        role.Property(r => r.Name).HasMaxLength(128);
+        role.Property(r => r.Name).HasMaxLength(128).UseCollation(ListQuery.TextCollation);
         role.HasIndex(r => r.Name).IsUnique();
         role.Property(r => r.Description).HasMaxLength(512);
         role.Property(r => r.Status).HasConversion<string>().HasMaxLength(16);
+        role.Property(r => r.Version).IsConcurrencyToken();
 
         var module = modelBuilder.Entity<PermissionModule>();
         module.Property(m => m.Code).HasMaxLength(64);

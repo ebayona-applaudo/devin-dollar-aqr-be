@@ -16,6 +16,7 @@ if (app.Environment.IsDevelopment())
 {
     await app.Services.MigrateAccessQrModulesAsync();
     await app.Services.SeedAccessQrAsync();
+    await app.Services.SeedDevelopmentCatalogAsync();
 }
 
 await app.RunAsync();
@@ -53,6 +54,7 @@ public partial class Program
         app.MapRoleEndpoints();
         app.MapUserEndpoints();
         app.MapVisitFormEndpoints();
+        app.MapHikCentralProfileEndpoints();
         app.MapLoginHistoryEndpoints();
         app.MapBuildingEndpoints();
         app.MapOptionListEndpoints();

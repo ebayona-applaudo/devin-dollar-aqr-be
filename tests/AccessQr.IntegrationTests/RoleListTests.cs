@@ -115,6 +115,38 @@ public sealed class RoleListTests(BackendFixtures fixtures, ITestOutputHelper ou
     }
 
     [Fact]
+    public async Task Browses_roles_by_tab_with_active_holder_counts_and_versioned_unique_names()
+    {
+        await using var app = await StartAsync();
+        using var client = await ClientAsync(app, Admin);
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var before = (await ReadAsync(client)).Counters;
+
+        var active = Role("U08.1 active");
+        var inactive = Role("U08.1 inactive", RoleStatus.Inactive);
+        var archived = Role("U08.1 archived", RoleStatus.Inactive, Created);
+        db.BackofficeRoles.AddRange(active, inactive, archived);
+        AddUsers(db, active, 2);
+        AddUsers(db, active, 1, UserStatus.Inactive);
+        AddUsers(db, archived, 1);
+        await db.SaveChangesAsync();
+
+        var expected = new RoleListCounters(before.Active + 1, before.Inactive + 1, before.Archived + 1);
+        foreach (var (tab, role) in new[] { ("ACTIVE", active), ("INACTIVE", inactive), ("ARCHIVED", archived) })
+        {
+            var page = await ReadAsync(client, $"?tab={tab}&name=U08.1");
+            Assert.Equal(expected, page.Counters);
+            Assert.Equal(role.Id, Assert.Single(page.Items).Id);
+        }
+        Assert.Equal(2, Assert.Single((await ReadAsync(client, "?name=U08.1%20active")).Items).ActiveUserCount);
+        Assert.Equal(1, (await db.BackofficeRoles.AsNoTracking().SingleAsync(role => role.Id == active.Id)).Version);
+
+        db.BackofficeRoles.Add(Role("u08.1 ACTIVE"));
+        await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+    }
+
+    [Fact]
     public async Task Serves_a_filtered_sorted_page_from_ten_thousand_roles_in_under_two_seconds()
     {
         await using var app = await StartAsync();
