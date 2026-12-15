@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -53,6 +54,8 @@ public interface IKeycloakEventsClient
         IReadOnlyCollection<string> eventTypes,
         long sinceTimeMs,
         CancellationToken cancellationToken = default);
+
+    Task<string?> GetUserEmailAsync(string userId, CancellationToken cancellationToken = default);
 }
 
 public sealed class KeycloakEventsClient(
@@ -119,6 +122,27 @@ public sealed class KeycloakEventsClient(
         collected.Sort((left, right) => left.Time.CompareTo(right.Time));
         return collected;
     }
+
+    public async Task<string?> GetUserEmailAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        var settings = options.Value;
+        var (baseUri, realm) = ParseAuthority(settings.Authority);
+        var token = await RequestServiceAccountTokenAsync(baseUri, realm, settings.BackendClientId,
+            settings.BackendClientSecret, cancellationToken);
+
+        var requestUri = new Uri(baseUri, $"admin/realms/{Uri.EscapeDataString(realm)}/users/{Uri.EscapeDataString(userId)}");
+        using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await http.SendAsync(request, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
+
+        response.EnsureSuccessStatusCode();
+        var user = await response.Content.ReadFromJsonAsync<KeycloakUser>(cancellationToken);
+        return user?.Email;
+    }
+
+    private sealed record KeycloakUser(string? Email);
 
     private async Task<string> RequestServiceAccountTokenAsync(
         Uri baseUri,
@@ -230,6 +254,8 @@ public static class KeycloakLoginEventMapper
             LoginUserAgents.KeycloakEvent);
     }
 
+    internal static string NormalizeEmail(string? email) => Truncate(email?.Trim() ?? string.Empty, MaxEmailLength);
+
     private static string Truncate(string value, int maxLength) =>
         value.Length <= maxLength ? value : value[..maxLength];
 }
@@ -277,6 +303,7 @@ public static class SyncKeycloakLoginEventsHandler
                     cancellationToken);
 
                 long maxTimeMs = sinceTimeMs;
+                var keycloakEmails = new Dictionary<string, string?>(StringComparer.Ordinal);
                 foreach (var ev in events)
                 {
                     if (ev.Time > maxTimeMs)
@@ -300,11 +327,30 @@ public static class SyncKeycloakLoginEventsHandler
                     }
 
                     var userMatch = await userLookup.FindAsync(ev.UserId, mapped.Email, cancellationToken);
+                    var email = mapped.Email;
+                    if (email.Length == 0 && ev.UserId is string userId && !string.IsNullOrWhiteSpace(userId)
+                        && mapped.Result == LoginResults.InvalidCredentials)
+                    {
+                        if (userMatch is not null)
+                        {
+                            email = KeycloakLoginEventMapper.NormalizeEmail(userMatch.Email);
+                        }
+                        else
+                        {
+                            if (!keycloakEmails.TryGetValue(userId, out var keycloakEmail))
+                            {
+                                keycloakEmail = await keycloakEvents.GetUserEmailAsync(userId, cancellationToken);
+                                keycloakEmails.Add(userId, keycloakEmail);
+                            }
+                            email = KeycloakLoginEventMapper.NormalizeEmail(keycloakEmail);
+                        }
+                    }
+
                     var entry = new LoginRecordEntry(
                         SessionId: null,
                         ClientId: settings.TargetClientId,
                         UserId: userMatch?.UserId,
-                        Email: mapped.Email,
+                        Email: email,
                         Roles: [],
                         Platform: mapped.Platform,
                         AuthenticationMethod: mapped.AuthenticationMethod,

@@ -9,6 +9,9 @@
   <data name="VISIT_FORM_CONFIGURATION_CONFLICT" xml:space="preserve"><value>Another user changed the configuration. Reload the page to see the changes.</value></data>
   <data name="VISIT_FORM_LOCKED_FIELD" xml:space="preserve"><value>This field cannot be disabled</value></data>
   <data name="VISIT_FORM_REQUIRED_DISABLED" xml:space="preserve"><value>A disabled field cannot be required.</value></data>
+  <data name="VISIT_FORM_MAX_VISITORS_REQUIRED" xml:space="preserve"><value>This field is required</value></data>
+  <data name="VISIT_FORM_MAX_VISITORS_POSITIVE" xml:space="preserve"><value>Must be greater than 0</value></data>
+  <data name="VISIT_FORM_MAX_VISITORS_INTEGER" xml:space="preserve"><value>Only positive whole numbers are accepted</value></data>
   <data name="VISIT_FORM_UNKNOWN_FIELD" xml:space="preserve"><value>The configuration contains an unknown field.</value></data>
   <data name="VISIT_FORM_DUPLICATE_FIELD" xml:space="preserve"><value>This field appears more than once.</value></data>
   <data name="VISIT_FORM_MISSING_FIELD" xml:space="preserve"><value>This predefined field is missing.</value></data>
