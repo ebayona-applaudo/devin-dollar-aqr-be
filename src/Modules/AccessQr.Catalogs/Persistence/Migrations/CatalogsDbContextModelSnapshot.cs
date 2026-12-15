@@ -220,6 +220,38 @@ namespace AccessQr.Catalogs.Persistence.Migrations
                     b.ToTable("HikCentralProfileSyncRuns", "catalogs");
                 });
 
+            modelBuilder.Entity("AccessQr.Catalogs.Domain.RejectionReason", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("Order")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("Order")
+                        .IsUnique();
+
+                    b.ToTable("RejectionReasons", "catalogs");
+                });
+
             modelBuilder.Entity("AccessQr.Catalogs.Domain.VisitFormConfiguration", b =>
                 {
                     b.Property<Guid>("Id")

@@ -14,6 +14,7 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
     public DbSet<HikCentralExemptProfileName> HikCentralExemptProfileNames => Set<HikCentralExemptProfileName>();
     public DbSet<HikCentralProfileSyncRun> HikCentralProfileSyncRuns => Set<HikCentralProfileSyncRun>();
     public DbSet<Building> Buildings => Set<Building>();
+    public DbSet<RejectionReason> RejectionReasons => Set<RejectionReason>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -65,5 +66,11 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
         syncRun.Property(row => row.OriginIp).HasMaxLength(45);
         syncRun.Property(row => row.ErrorCode).HasMaxLength(128);
         syncRun.HasIndex(row => new { row.Result, row.EndedAt });
+
+        var reason = modelBuilder.Entity<RejectionReason>();
+        reason.Property(row => row.Code).HasMaxLength(100);
+        reason.Property(row => row.Name).HasMaxLength(200);
+        reason.HasIndex(row => row.Code).IsUnique();
+        reason.HasIndex(row => row.Order).IsUnique();
     }
 }

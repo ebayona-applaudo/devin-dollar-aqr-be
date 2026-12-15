@@ -37,6 +37,7 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
         Assert.Equal(1, form.Version);
         Assert.Equal(10, form.MaxVisitorsPerRequest);
         Assert.Equal(15, form.Sections.Sum(section => section.Fields.Length));
+        Assert.Equal(5, form.RejectionReasons.Length);
     }
 
     [Fact]
@@ -139,6 +140,122 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
     }
 
     [Fact]
+    public async Task Reads_ordered_reasons_and_saves_audits_and_filters_the_active_catalog()
+    {
+        await using var app = await StartAsync();
+        using var admin = await ClientAsync(app, Admin);
+        var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Equal(new[]
+        {
+            ("UNSCHEDULED_VISIT", "Visita no agendada"),
+            ("INCOMPLETE_DOCUMENTATION", "Documentación incompleta"),
+            ("BLACKLISTED_PERSON", "Persona en lista negra"),
+            ("OUTSIDE_AUTHORIZED_HOURS", "Fuera de horario autorizado"),
+            ("NO_HOST_AUTHORIZATION", "Sin autorización del anfitrión")
+        }, seed.RejectionReasons.Select(reason => (reason.Code, reason.Name)));
+        Assert.All(seed.RejectionReasons, reason =>
+        {
+            Assert.True(reason.Active);
+            Assert.Equal(7, reason.Id.Version);
+        });
+
+        var target = seed.RejectionReasons[2];
+        var changes = Request(seed).RejectionReasons!
+            .Select(reason => reason!.Id == target.Id ? reason with { Active = false } : reason).ToArray();
+        using var response = await admin.PutAsJsonAsync(Route, Request(seed) with { RejectionReasons = changes });
+        var saved = await ReadAsync(response);
+        Assert.Equal(seed.Version + 1, saved.Version);
+        var expected = seed.RejectionReasons
+            .Select(reason => reason.Id == target.Id ? reason with { Active = false } : reason).ToArray();
+        Assert.Equal(expected, saved.RejectionReasons);
+        var reread = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Equal(expected, reread.RejectionReasons);
+
+        await using var scope = app.Services.CreateAsyncScope();
+        var query = scope.ServiceProvider.GetRequiredService<GetActiveRejectionReasons>();
+        Assert.Equal(expected.Where(reason => reason.Active)
+                .Select(reason => new ActiveRejectionReason(reason.Id, reason.Code, reason.Name)),
+            await query.HandleAsync(CancellationToken.None));
+
+        var audit = Assert.Single(await AuditsAsync(app, Updated));
+        AssertReason(audit.BeforeJson!, active: true);
+        AssertReason(audit.AfterJson!, active: false);
+
+        void AssertReason(string json, bool active)
+        {
+            using var document = JsonDocument.Parse(json);
+            var entry = Assert.Single(document.RootElement.EnumerateArray());
+            Assert.Equal(target.Id, entry.GetProperty("id").GetGuid());
+            Assert.Equal(target.Name, entry.GetProperty("name").GetString());
+            Assert.Equal(active, entry.GetProperty("active").GetBoolean());
+        }
+    }
+
+    [Fact]
+    public async Task Rejects_invalid_reasons_before_version_without_saving_any_changes()
+    {
+        await using var app = await StartAsync();
+        using var admin = await ClientAsync(app, Admin);
+        var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        var request = Request(seed, "mobilePhone");
+        var reasons = request.RejectionReasons!;
+        await InvalidAsync(request with
+        {
+            RejectionReasons = reasons.Select(reason => reason! with { Active = false }).ToArray()
+        }, "Debe haber al menos un motivo de rechazo activo.");
+        request = request with { Version = seed.Version + 1 };
+        await InvalidAsync(request with { RejectionReasons = null });
+        await InvalidAsync(request with { RejectionReasons = reasons[1..] });
+        await InvalidAsync(request with { RejectionReasons = [.. reasons, reasons[0]] });
+        await InvalidAsync(request with { RejectionReasons = [.. reasons, new(Guid.NewGuid(), false)] });
+        await InvalidAsync(request with { RejectionReasons = [reasons[0]! with { Active = null }, .. reasons[1..]] });
+
+        var reread = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Equal(seed.Version, reread.Version);
+        Assert.Equal(seed.UpdatedAt, reread.UpdatedAt);
+        Assert.Equal(seed.RejectionReasons, reread.RejectionReasons);
+        Assert.True(Field(reread, "mobilePhone").Enabled);
+        Assert.Empty(await AuditsAsync(app, Updated));
+
+        async Task InvalidAsync(VisitFormSaveRequest body, string? message = null)
+        {
+            using var response = await admin.PutAsJsonAsync(Route, body);
+            var error = await ErrorAsync(response, HttpStatusCode.BadRequest, "VALIDATION_ERROR");
+            Assert.Equal("rejectionReasons", error.Field);
+            var issue = Assert.Single(error.Fields);
+            Assert.Equal("rejectionReasons", issue.Field);
+            if (message is not null)
+                Assert.Equal(message, issue.Message);
+        }
+    }
+
+    [Fact]
+    public async Task Saves_field_changes_with_an_empty_rejection_reason_catalog()
+    {
+        await using var app = await StartAsync();
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        await db.RejectionReasons.ExecuteDeleteAsync();
+        using var admin = await ClientAsync(app, Admin);
+        var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Empty(seed.RejectionReasons);
+
+        var request = Request(seed, "mobilePhone");
+        using var missing = await admin.PutAsJsonAsync(Route, request with { RejectionReasons = null });
+        var error = await ErrorAsync(missing, HttpStatusCode.BadRequest, "VALIDATION_ERROR");
+        Assert.Equal("rejectionReasons", error.Field);
+
+        using var response = await admin.PutAsJsonAsync(Route, request);
+        var saved = await ReadAsync(response);
+        Assert.Equal(seed.Version + 1, saved.Version);
+        Assert.Empty(saved.RejectionReasons);
+        var reread = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.False(Field(reread, "mobilePhone").Enabled);
+        Assert.Empty(reread.RejectionReasons);
+        Assert.Single(await AuditsAsync(app, Updated));
+    }
+
+    [Fact]
     public async Task Saves_limits_above_ten_and_audits_old_and_new_values()
     {
         await using var app = await StartAsync();
@@ -167,7 +284,9 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
         await using var app = await StartAsync();
         using var admin = await ClientAsync(app, Admin);
         var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
-        var fields = JsonSerializer.Serialize(Request(seed).Fields, JsonSerializerOptions.Web);
+        var request = Request(seed);
+        var fields = JsonSerializer.Serialize(request.Fields, JsonSerializerOptions.Web);
+        var reasons = JsonSerializer.Serialize(request.RejectionReasons, JsonSerializerOptions.Web);
         foreach (var (value, message) in new (string?, string)[]
                  {
                      (null, "Este campo es obligatorio"),
@@ -180,7 +299,7 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
                  })
         {
             var limit = value is null ? "" : $",\"maxVisitorsPerRequest\":{value}";
-            var json = $"{{\"version\":{seed.Version + 1},\"fields\":{fields}{limit}}}";
+            var json = $"{{\"version\":{seed.Version + 1},\"fields\":{fields},\"rejectionReasons\":{reasons}{limit}}}";
             using var response = await admin.PutAsync(Route, new StringContent(json, Encoding.UTF8, "application/json"));
             var error = await ErrorAsync(response, HttpStatusCode.BadRequest, "VALIDATION_ERROR");
             Assert.Equal("maxVisitorsPerRequest", error.Field);
@@ -367,7 +486,9 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
     private static VisitFormSaveRequest Request(VisitFormResult result, string? disable = null, int? maxVisitors = null) =>
         new(result.Version, result.Sections.SelectMany(section => section.Fields).Where(field => field.Predefined).Select(field =>
             new VisitFormFieldUpdate(field.Key, field.Key != disable && field.Enabled, field.Required)).ToArray(),
-            JsonSerializer.SerializeToElement(maxVisitors ?? result.MaxVisitorsPerRequest));
+            JsonSerializer.SerializeToElement(maxVisitors ?? result.MaxVisitorsPerRequest),
+            result.RejectionReasons.Select(reason => new VisitFormRejectionReasonUpdate(reason.Id, reason.Active))
+                .ToArray());
 
     private static VisitFormFieldResult Field(VisitFormResult result, string key) =>
         result.Sections.SelectMany(section => section.Fields).Single(field => field.Key == key);
