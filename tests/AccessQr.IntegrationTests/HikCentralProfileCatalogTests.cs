@@ -12,6 +12,7 @@ using AccessQr.IdentityAccess.Domain;
 using AccessQr.IdentityAccess.Persistence;
 using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.Errors;
+using AccessQr.SharedKernel.HikCentral;
 using AccessQr.SharedKernel.Persistence;
 using AccessQr.SharedKernel.Time;
 using Microsoft.AspNetCore.Builder;
@@ -123,6 +124,30 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
         Assert.Empty(await db.HikCentralProfileSyncRuns.ToListAsync());
         Assert.True(await db.Set<AuditRecord>().AnyAsync(row =>
             row.Action == "ACCESS_DENIED" && row.AfterJson!.Contains(Path + "/sync")));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Sync_rejects_incomplete_pages_without_deleting_profiles(bool repeatPage)
+    {
+        await using var app = await StartAsync(configureServices: services =>
+            services.AddHttpClient(nameof(IHikCentralClient))
+                .ConfigurePrimaryHttpMessageHandler(() => new IncompletePages(repeatPage)));
+        using var client = await ClientAsync(app, Admin);
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        db.HikCentralProfiles.AddRange(Profile("1", "Local first"), Profile("3", "Local missing from page"));
+        await db.SaveChangesAsync();
+
+        using var response = await client.PostAsync(Path + "/sync", null);
+
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.Equal("HIKCENTRAL_UNEXPECTED_ERROR", (await response.Content.ReadFromJsonAsync<ApiError>())!.Error);
+        var profiles = await db.HikCentralProfiles.AsNoTracking().OrderBy(profile => profile.HikCentralId).ToListAsync();
+        Assert.Equal(["Local first", "Local missing from page"], profiles.Select(profile => profile.Name));
+        Assert.All(profiles, profile => Assert.Equal(HikCentralProfileSyncState.Active, profile.SyncState));
+        Assert.Equal(HikCentralSyncResult.Error, (await db.HikCentralProfileSyncRuns.SingleAsync()).Result);
     }
 
     [Fact]
@@ -274,7 +299,8 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
             && record.Action == "ACCESS_DENIED" && record.AfterJson!.Contains(Path)));
     }
 
-    private Task<WebApplication> StartAsync(string? database = null) => BackendHost.StartAsync(database ?? fixtures.NewDatabase(),
+    private Task<WebApplication> StartAsync(string? database = null, Action<IServiceCollection>? configureServices = null) =>
+        BackendHost.StartAsync(database ?? fixtures.NewDatabase(),
         settings: new Dictionary<string, string?>
         {
             ["Auth:Authority"] = fixtures.Keycloak.Authority,
@@ -285,7 +311,21 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
             ["HikCentralProfileSync:PageSize"] = "2",
             ["HikCentralProfileSync:TimeLimitSeconds"] = "5"
         },
-        useTestServer: false);
+        useTestServer: false, configureServices: configureServices);
+
+    private sealed class IncompletePages(bool repeatPage) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.RequestUri!.AbsolutePath.EndsWith("/version", StringComparison.Ordinal))
+                return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { code = "0", data = new { softVersion = "1" } }) };
+
+            var body = (await request.Content!.ReadFromJsonAsync<AccessLevelListRequest>(cancellationToken))!;
+            AccessLevel[] first = [new("1", "Remote first", "", null, null, null), new("2", "Remote second", "", null, null, null)];
+            var page = new HikCentralPage<AccessLevel>(4, body.PageNo, body.PageSize, body.PageNo == 1 || repeatPage ? first : []);
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { code = "0", data = page }) };
+        }
+    }
 
     private async Task<HttpClient> ClientAsync(WebApplication app, string email)
     {

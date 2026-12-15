@@ -135,13 +135,18 @@ public static class SyncHikCentralProfilesHandler
         HikCentralProfileSyncOptions options, CancellationToken token)
     {
         var levels = new Dictionary<string, AccessLevel>(StringComparer.Ordinal);
+        var seenPages = new HashSet<string>(StringComparer.Ordinal);
         long rowsRead = 0;
+        var expectedTotal = 0;
         for (var pageNo = 1; ; pageNo++)
         {
             var page = Read(await client.ListAccessLevelsAsync(new(pageNo, options.PageSize, options.AccessLevelType),
                 cancellationToken: token));
             if (page.Total < 0 || page.List is null)
                 throw InvalidResponse();
+            expectedTotal = Math.Max(expectedTotal, page.Total);
+            if (page.List.Count == 0)
+                return rowsRead >= expectedTotal ? levels : throw InvalidResponse();
             foreach (var level in page.List)
             {
                 token.ThrowIfCancellationRequested();
@@ -154,8 +159,10 @@ public static class SyncHikCentralProfilesHandler
                     throw InvalidResponse();
                 levels.Add(level.PrivilegeGroupId, level);
             }
+            if (!seenPages.Add(JsonSerializer.Serialize(page.List.Select(level => level.PrivilegeGroupId), Json)))
+                throw InvalidResponse();
             rowsRead += page.List.Count;
-            if (page.List.Count == 0 || rowsRead >= page.Total)
+            if (rowsRead >= expectedTotal)
                 return levels;
         }
     }
