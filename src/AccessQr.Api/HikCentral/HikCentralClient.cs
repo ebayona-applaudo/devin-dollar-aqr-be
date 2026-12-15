@@ -144,7 +144,7 @@ internal sealed class HikCentralClient(HttpClient http, IOptions<HikCentralOptio
             using var document = await JsonDocument.ParseAsync(stream, cancellationToken: deadline.Token);
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("code", out var codeValue))
-                return InvalidResponse<T>();
+                return InvalidResponse<T>(path, root);
             var code = codeValue.ValueKind switch
             {
                 JsonValueKind.String => codeValue.GetString(),
@@ -152,7 +152,7 @@ internal sealed class HikCentralClient(HttpClient http, IOptions<HikCentralOptio
                 _ => null
             };
             if (string.IsNullOrWhiteSpace(code) || code.Length > 32)
-                return InvalidResponse<T>();
+                return InvalidResponse<T>(path, root);
 
             if (code != "0")
             {
@@ -166,11 +166,11 @@ internal sealed class HikCentralClient(HttpClient http, IOptions<HikCentralOptio
             }
 
             if (!root.TryGetProperty("data", out var data))
-                return InvalidResponse<T>();
+                return InvalidResponse<T>(path, root);
             var result = data.Deserialize<T>(WireJson);
             return result is not null && (isValid?.Invoke(result) ?? true)
                 ? new HikCentralResult<T>.Success(result)
-                : InvalidResponse<T>();
+                : InvalidResponse<T>(path, root);
         }
         catch (OperationCanceledException) when (!token.IsCancellationRequested)
         {
@@ -179,7 +179,7 @@ internal sealed class HikCentralClient(HttpClient http, IOptions<HikCentralOptio
         }
         catch (HttpRequestException exception) when (exception.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
         {
-            return InvalidResponse<T>();
+            return InvalidResponse<T>(path, reason: "Response exceeded the configured byte limit.");
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException)
         {
@@ -188,15 +188,36 @@ internal sealed class HikCentralClient(HttpClient http, IOptions<HikCentralOptio
         }
         catch (JsonException)
         {
-            return InvalidResponse<T>();
+            return InvalidResponse<T>(path, reason: "Response did not contain valid JSON or did not match the expected schema.");
         }
     }
 
     private static HikCentralResult<T>.Failure HttpFailure<T>(HttpStatusCode status, HikCentralFailureKind kind) =>
         new(kind, $"HTTP_{(int)status}", $"HikCentral answered HTTP {(int)status}.");
 
-    private static HikCentralResult<T>.Failure InvalidResponse<T>() =>
-        new(HikCentralFailureKind.Unexpected, UnexpectedCode, "The HikCentral response was unreadable or exceeded its size limit.");
+    private HikCentralResult<T>.Failure InvalidResponse<T>(string path, JsonElement root = default,
+        string reason = "Response did not match the expected schema.")
+    {
+        var data = Property(root, "data");
+        var list = Property(data, "list");
+        var payload = JsonSerializer.Serialize(new
+        {
+            root = root.ValueKind.ToString(),
+            code = Property(root, "code").ValueKind.ToString(),
+            data = data.ValueKind.ToString(),
+            list = list.ValueKind.ToString(),
+            count = list.ValueKind == JsonValueKind.Array ? list.GetArrayLength() : (int?)null,
+            missingPrivilegeGroupIds = list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().Count(row => Property(row, "privilegeGroupId") is var id &&
+                    (id.ValueKind != JsonValueKind.String || !Present(id.GetString())))
+                : (int?)null
+        }, WireJson);
+        logger.LogWarning("Invalid HikCentral payload at {Path}: {Reason} {Payload}", path, reason, payload);
+        return new(HikCentralFailureKind.Unexpected, HikCentralFailureCodes.InvalidResponse, reason);
+    }
+
+    private static JsonElement Property(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) ? value : default;
 
     private string Redact(string value, string signature)
     {

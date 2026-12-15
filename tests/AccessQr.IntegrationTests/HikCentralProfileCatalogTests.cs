@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Wolverine.Attributes;
 using Xunit;
@@ -128,13 +129,15 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Sync_rejects_incomplete_pages_without_deleting_profiles(bool repeatPage)
+    [InlineData(false, false, "HIKCENTRAL_INVALID_RESPONSE")]
+    [InlineData(true, false, "HIKCENTRAL_INVALID_RESPONSE")]
+    [InlineData(false, true, "HIKCENTRAL_CONNECTION_INTERRUPTED")]
+    public async Task Sync_rejects_incomplete_pages_without_deleting_profiles(bool repeatPage, bool disconnect,
+        string errorCode)
     {
         await using var app = await StartAsync(configureServices: services =>
             services.AddHttpClient(nameof(IHikCentralClient))
-                .ConfigurePrimaryHttpMessageHandler(() => new IncompletePages(repeatPage)));
+                .ConfigurePrimaryHttpMessageHandler(() => new IncompletePages(repeatPage, disconnect)));
         using var client = await ClientAsync(app, Admin);
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
@@ -144,7 +147,7 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
         using var response = await client.PostAsync(Path + "/sync", null);
 
         Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
-        Assert.Equal("HIKCENTRAL_UNEXPECTED_ERROR", (await response.Content.ReadFromJsonAsync<ApiError>())!.Error);
+        Assert.Equal(errorCode, (await response.Content.ReadFromJsonAsync<ApiError>())!.Error);
         var profiles = await db.HikCentralProfiles.AsNoTracking().OrderBy(profile => profile.HikCentralId).ToListAsync();
         Assert.Equal(["Local first", "Local missing from page"], profiles.Select(profile => profile.Name));
         Assert.All(profiles, profile => Assert.Equal(HikCentralProfileSyncState.Active, profile.SyncState));
@@ -192,10 +195,14 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
 
             using var failed = await pending;
             Assert.InRange(time.Elapsed, TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(12));
-            Assert.Equal(HttpStatusCode.BadGateway, failed.StatusCode);
-            Assert.Equal("HIKCENTRAL_UNEXPECTED_ERROR", (await failed.Content.ReadFromJsonAsync<ApiError>())!.Error);
+            Assert.Equal(HttpStatusCode.GatewayTimeout, failed.StatusCode);
+            var error = (await failed.Content.ReadFromJsonAsync<ApiError>())!;
+            Assert.Equal("HIKCENTRAL_SYNC_TIMEOUT", error.Error);
+            Assert.Equal("La sincronización tardó demasiado. Vuelva a intentar.", error.Message);
             var run = await db.HikCentralProfileSyncRuns.SingleAsync();
             Assert.Equal(HikCentralSyncResult.Error, run.Result);
+            Assert.Equal(error.Error, run.ErrorCode);
+            Assert.Equal(error.Message, run.ErrorMessage);
             Assert.Equal((0, 0, 0, 0), (run.NewCount, run.UpdatedCount, run.UnchangedCount, run.DeletedCount));
             Assert.True(await db.Set<AuditRecord>().AnyAsync(row =>
                 row.EntityId == run.Id.ToString() && row.Action == "PROFILES_SYNCED"));
@@ -205,6 +212,58 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
         finally
         {
             await fixtures.MockContainer.UnpauseAsync();
+        }
+        await SyncAsync(firstClient);
+    }
+
+    [Theory]
+    [InlineData(true, HttpStatusCode.ServiceUnavailable, "HIKCENTRAL_UNREACHABLE",
+        "No se puede establecer conexión con HikCentral. Verifique la configuración de integración y vuelva a intentar.")]
+    [InlineData(false, HttpStatusCode.BadGateway, "HIKCENTRAL_AUTH_FAILED",
+        "Error de autenticación con HikCentral. Las credenciales pueden estar expiradas. Contacte al administrador de sistemas.")]
+    public async Task Real_mock_failures_leave_the_last_successful_catalog_intact(bool stopMock, HttpStatusCode status,
+        string code, string message)
+    {
+        var database = fixtures.NewDatabase();
+        await using var app = await StartAsync(database);
+        using var client = await ClientAsync(app, Admin);
+        await SyncAsync(client);
+        var before = await ReadAsync(client, ListHikCentralProfiles.WithoutMain);
+        var logs = new SyncLogCapture();
+        await using var alternate = stopMock ? null : await StartAsync(database,
+            services => services.AddLogging(logging => logging.AddProvider(logs)), appSecret: "incorrect");
+        using var alternateClient = alternate is null ? null : await ClientAsync(alternate, Admin);
+        if (stopMock)
+            await fixtures.MockContainer.StopAsync();
+        try
+        {
+            using var response = await (alternateClient ?? client).PostAsync(Path + "/sync", null);
+            Assert.Equal(status, response.StatusCode);
+            var error = (await response.Content.ReadFromJsonAsync<ApiError>())!;
+            Assert.Equal(code, error.Error);
+            Assert.Equal(message, error.Message);
+            Assert.DoesNotContain("0x02401003", await response.Content.ReadAsStringAsync());
+            if (!stopMock)
+                Assert.Contains(logs.Messages, entry => entry.Contains("0x02401003", StringComparison.Ordinal));
+            var after = await ReadAsync(client, ListHikCentralProfiles.WithoutMain);
+            Assert.Equal(before.Sync, after.Sync);
+            Assert.Equal(before.Items.Select(p => p.Name), after.Items.Select(p => p.Name));
+            await using var scope = app.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+            var run = await db.HikCentralProfileSyncRuns.SingleAsync(run => run.Result == HikCentralSyncResult.Error);
+            Assert.Equal(code, run.ErrorCode);
+            Assert.Equal(message, run.ErrorMessage);
+            var audit = await db.Set<AuditRecord>().SingleAsync(row =>
+                row.EntityId == run.Id.ToString() && row.Action == "PROFILES_SYNCED");
+            var auditJson = JsonSerializer.Serialize(audit);
+            Assert.Contains(code, auditJson);
+            Assert.DoesNotContain(BackendFixtures.MockAppKey, auditJson);
+            Assert.DoesNotContain(BackendFixtures.MockAppSecret, auditJson);
+        }
+        finally
+        {
+            if (stopMock)
+                await fixtures.MockContainer.StartAsync();
         }
     }
 
@@ -312,21 +371,33 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
             && record.Action == "ACCESS_DENIED" && record.AfterJson!.Contains(Path)));
     }
 
-    private Task<WebApplication> StartAsync(string? database = null, Action<IServiceCollection>? configureServices = null) =>
+    private Task<WebApplication> StartAsync(string? database = null, Action<IServiceCollection>? configureServices = null,
+        string appSecret = BackendFixtures.MockAppSecret) =>
         BackendHost.StartAsync(database ?? fixtures.NewDatabase(),
         settings: new Dictionary<string, string?>
         {
             ["Auth:Authority"] = fixtures.Keycloak.Authority,
             ["HikCentral:BaseUrl"] = fixtures.MockBaseUrl.ToString(),
             ["HikCentral:AppKey"] = BackendFixtures.MockAppKey,
-            ["HikCentral:AppSecret"] = BackendFixtures.MockAppSecret,
+            ["HikCentral:AppSecret"] = appSecret,
             ["HikCentral:TrustDevelopmentCertificate"] = "true",
             ["HikCentralProfileSync:PageSize"] = "2",
             ["HikCentralProfileSync:TimeLimitSeconds"] = "5"
         },
         useTestServer: false, configureServices: configureServices);
 
-    private sealed class IncompletePages(bool repeatPage) : HttpMessageHandler
+    private sealed class SyncLogCapture : ILoggerProvider, ILogger
+    {
+        public ConcurrentQueue<string> Messages { get; } = new();
+        public ILogger CreateLogger(string categoryName) => this;
+        public void Dispose() { }
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Warning;
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter) => Messages.Enqueue(formatter(state, exception));
+    }
+
+    private sealed class IncompletePages(bool repeatPage, bool disconnect) : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
@@ -334,6 +405,8 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
                 return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { code = "0", data = new { softVersion = "1" } }) };
 
             var body = (await request.Content!.ReadFromJsonAsync<AccessLevelListRequest>(cancellationToken))!;
+            if (disconnect && body.PageNo == 2)
+                throw new HttpRequestException("The connection was lost.");
             AccessLevel[] first = [new("1", "Remote first", "", null, null, null), new("2", "Remote second", "", null, null, null)];
             var page = new HikCentralPage<AccessLevel>(4, body.PageNo, body.PageSize, body.PageNo == 1 || repeatPage ? first : []);
             return new(HttpStatusCode.OK) { Content = JsonContent.Create(new { code = "0", data = page }) };
