@@ -97,8 +97,10 @@ public sealed record IdentitySeed(IReadOnlyList<SeedRole> BackofficeRoles, IRead
             var businessCode = seedUser.BackofficeRoles.Count > 0
                 ? await businessCodes.NextAsync(BusinessCodeKind.BackofficeUser, cancellationToken: cancellationToken)
                 : null;
+            var createdAt = clock.UtcNow;
             var user = new User(seedUser.Email, seedUser.GivenName, seedUser.Surname, seedUser.Department,
-                seedUser.Origin, seedUser.Status, businessCode, clock.UtcNow);
+                seedUser.Origin, seedUser.Status, businessCode, createdAt,
+                archivedAt: seedUser.Status == UserStatus.Archived ? createdAt : null);
             foreach (var roleName in seedUser.BackofficeRoles)
                 user.AssignRole(roles[roleName]);
             db.Users.Add(user);

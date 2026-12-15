@@ -6,9 +6,11 @@ using AccessQr.IdentityAccess.Domain;
 using AccessQr.IdentityAccess.Endpoints;
 using AccessQr.IdentityAccess.Persistence;
 using AccessQr.IdentityAccess.Queries;
+using AccessQr.IdentityAccess.Seed;
 using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.Errors;
 using AccessQr.SharedKernel.Persistence;
+using AccessQr.SharedKernel.Time;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -61,6 +63,30 @@ public sealed class UserListTests(BackendFixtures fixtures, ITestOutputHelper ou
         Assert.Equal(1, await db.Set<AuditRecord>().CountAsync(record => record.Actor == actor.ToString()
             && record.Action == "ACCESS_DENIED" && record.AfterJson!.Contains(Path)));
         output.WriteLine("GET users: 200; active 3, inactive 1, archived 0; search SEGURIDAD: 1; anonymous 401; limited 403 and 1 audit record.");
+    }
+
+    [Fact]
+    public async Task Includes_configured_archived_seed_account_in_the_archived_tab()
+    {
+        const string email = "archived-seed@example.test";
+        await using var app = await StartAsync();
+        await using var scope = app.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var seed = new IdentitySeed([], [
+            new SeedUser(email, "Archived", "Seed", null, UserOrigin.External, UserStatus.Archived,
+                ["Supervisor de accesos"])
+        ]);
+        await seed.ApplyAsync(services.GetRequiredService<IdentityAccessDbContext>(),
+            services.GetRequiredService<IBusinessCodeGenerator>(), services.GetRequiredService<IAuditWriter>(),
+            services.GetRequiredService<IUtcClock>());
+
+        using var client = await ClientAsync(app, Admin);
+        var archived = await ReadAsync(client, "?Tab=ARCHIVED");
+        Assert.Equal(new UserListCounters(3, 1, 1), archived.Counters);
+        var user = Assert.Single(archived.Users);
+        Assert.Equal(email, user.Email);
+        Assert.Equal("INACTIVE", user.Status);
+        Assert.Equal(user.CreatedAt, user.ArchivedAt);
     }
 
     [Fact]
