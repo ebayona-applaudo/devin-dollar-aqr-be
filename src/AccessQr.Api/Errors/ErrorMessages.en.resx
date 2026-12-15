@@ -6,6 +6,12 @@
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="VALIDATION_ERROR" xml:space="preserve"><value>Check the information you entered.</value></data>
   <data name="INVALID_FIELD" xml:space="preserve"><value>This field is invalid.</value></data>
+  <data name="VISIT_FORM_CONFIGURATION_CONFLICT" xml:space="preserve"><value>Another user changed the configuration. Reload the page to see the changes.</value></data>
+  <data name="VISIT_FORM_LOCKED_FIELD" xml:space="preserve"><value>This field cannot be disabled</value></data>
+  <data name="VISIT_FORM_REQUIRED_DISABLED" xml:space="preserve"><value>A disabled field cannot be required.</value></data>
+  <data name="VISIT_FORM_UNKNOWN_FIELD" xml:space="preserve"><value>The configuration contains an unknown field.</value></data>
+  <data name="VISIT_FORM_DUPLICATE_FIELD" xml:space="preserve"><value>This field appears more than once.</value></data>
+  <data name="VISIT_FORM_MISSING_FIELD" xml:space="preserve"><value>This predefined field is missing.</value></data>
   <data name="UNAUTHENTICATED" xml:space="preserve"><value>Sign in to continue.</value></data>
   <data name="TOKEN_MISSING" xml:space="preserve"><value>Sign in to continue.</value></data>
   <data name="INVALID_TOKEN" xml:space="preserve"><value>There was a problem with your session. Please sign in again.</value></data>

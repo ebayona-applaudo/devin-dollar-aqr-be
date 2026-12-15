@@ -70,6 +70,6 @@ public sealed class ApiErrorMiddleware(RequestDelegate next, ILogger<ApiErrorMid
             cancellationToken: context.RequestAborted);
     }
 
-    private static string Translate(string code) =>
+    internal static string Translate(string code) =>
         Messages.GetString(code, CultureInfo.CurrentUICulture) ?? code;
 }
