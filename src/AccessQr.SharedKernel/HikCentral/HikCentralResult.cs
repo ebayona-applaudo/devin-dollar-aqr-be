@@ -16,3 +16,8 @@ public enum HikCentralFailureKind
     Configuration,
     Unexpected
 }
+
+public static class HikCentralFailureCodes
+{
+    public const string InvalidResponse = "HIKCENTRAL_INVALID_RESPONSE";
+}

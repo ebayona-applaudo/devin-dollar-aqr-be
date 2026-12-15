@@ -42,8 +42,7 @@ public static class HikCentralProfileEndpoints
         var result = await bus.InvokeAsync<HikCentralProfileSyncOutcome>(command, cancellationToken);
         if (result.Response is { } response)
             await context.Response.WriteAsJsonAsync(response, cancellationToken);
-        else
-            await ApiErrorMiddleware.WriteErrorAsync(context, result.ErrorCode == HikCentralProfileSyncOutcome.InProgress
-                ? StatusCodes.Status409Conflict : StatusCodes.Status502BadGateway, result.ErrorCode);
+        else if (result.Error is { } error)
+            await ApiErrorMiddleware.WriteErrorAsync(context, error.Status, error.Code);
     }
 }
