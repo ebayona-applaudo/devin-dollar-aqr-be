@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
+  <data name="SYNC_IN_PROGRESS" xml:space="preserve"><value>Una sincronización está en curso. Espere a que termine antes de intentar de nuevo.</value></data>
+  <data name="HIKCENTRAL_UNEXPECTED_ERROR" xml:space="preserve"><value>Error durante sincronización. Contacta al administrador.</value></data>
   <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>

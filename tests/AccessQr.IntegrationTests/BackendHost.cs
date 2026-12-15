@@ -2,6 +2,7 @@ using AccessQr.Api;
 using AccessQr.Api.Authentication;
 using AccessQr.Api.Configuration;
 using AccessQr.Api.Errors;
+using AccessQr.Api.HikCentral;
 using AccessQr.CorporateDirectory;
 using AccessQr.IdentityAccess.Endpoints;
 using AccessQr.IdentityAccess.Permissions;
@@ -39,6 +40,7 @@ internal static class BackendHost
         builder.AddServiceDefaults();
         builder.Services.AddAccessQrErrors();
         builder.Services.AddSingleton(probe ?? new DeliveryProbe());
+        builder.Services.AddSingleton<ProfileSyncEvents>();
         builder.Services.AddModuleDbContext<SampleDbContext>(connectionString, SampleDbContext.Schema);
         builder.AddAccessQrInfrastructure(options =>
         {
@@ -47,6 +49,8 @@ internal static class BackendHost
         });
         builder.AddCorporateDirectory();
         builder.AddAccessQrAuthentication();
+        if (settings?.ContainsKey("HikCentral:BaseUrl") == true)
+            builder.AddHikCentral();
         configureServices?.Invoke(builder.Services);
         configureLogging?.Invoke(builder.Logging);
 
