@@ -25,7 +25,9 @@ public sealed class BackofficePermissionTests(BackendFixtures fixtures, ITestOut
     private const string ReadBuildings = "CATALOGS:READ_BUILDINGS";
     private const string CreateRoute = "/api/v1/test/users";
     private const string AnyRoute = "/api/v1/test/any";
+    private const string ReadUsersRoute = "/api/v1/test/users";
     private const string OverrideRoute = "/api/v1/test/buildings";
+    private const string PermissionsRoute = "/api/v1/me/permissions";
     private const string DenialMessage = "No tiene permisos para realizar esta acción.";
 
     [Fact]
@@ -121,6 +123,82 @@ public sealed class BackofficePermissionTests(BackendFixtures fixtures, ITestOut
         using var archived = await SendAsync(client, HttpMethod.Get, OverrideRoute, limited.Email);
         await AssertDeniedAsync(archived, DenialMessage);
         await AssertAuditAsync(db, limited.Id, "GET", OverrideRoute, ReadBuildings);
+    }
+
+    [Fact]
+    public async Task Denies_and_audits_a_backoffice_request_from_the_building_admin()
+    {
+        await using var app = await StartAsync(endpoints =>
+            endpoints.MapGet(OverrideRoute, () => TypedResults.Ok())
+                .RequireBackofficePermission(ReadBuildings, DenialMessage));
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var buildingAdmin = await db.Users.SingleAsync(user => user.Email == "building.admin@dollarcity.com");
+
+        using var response = await SendAsync(client, HttpMethod.Get, OverrideRoute, buildingAdmin.Email);
+        await AssertDeniedAsync(response, DenialMessage);
+        var audit = await AssertAuditAsync(db, buildingAdmin.Id, "GET", OverrideRoute, ReadBuildings);
+        output.WriteLine($"{buildingAdmin.Email}: GET {OverrideRoute} {(int)response.StatusCode}, audit: {audit.Action}");
+    }
+
+    [Fact]
+    public async Task Role_eviction_applies_revocation_grant_and_inactivation_on_the_next_request()
+    {
+        await using var app = await StartAsync(endpoints =>
+        {
+            endpoints.MapGet(OverrideRoute, () => TypedResults.Ok()).RequireBackofficePermission(ReadBuildings);
+            endpoints.MapGet(ReadUsersRoute, () => TypedResults.Ok()).RequireBackofficePermission(ReadUsers);
+        });
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var limited = await db.Users.Include(user => user.Roles)
+            .SingleAsync(user => user.Email == "bo.limited@dollarcity.com");
+        var roleId = Assert.Single(limited.Roles).RoleId;
+        var buildings = await db.Permissions.SingleAsync(permission =>
+            permission.Module.Code == "CATALOGS" && permission.Action == "READ_BUILDINGS");
+        var readUsers = await db.Permissions.SingleAsync(permission =>
+            permission.Module.Code == "USERS_ADMINISTRATION" && permission.Action == "READ");
+        var eviction = scope.ServiceProvider.GetRequiredService<PermissionCacheEviction>();
+        var change = new PermissionChange.Role(roleId);
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        var token = (await fixtures.Keycloak.SignInEmployeeAsync(limited.Email)).Token;
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+
+        var cached = await client.GetFromJsonAsync<EffectivePermissions>(PermissionsRoute);
+        Assert.Contains(ReadBuildings, cached!.Permissions);
+        using var before = await client.GetAsync(OverrideRoute);
+        Assert.Equal(HttpStatusCode.OK, before.StatusCode);
+        output.WriteLine($"One sign-in as {limited.Email}: GET {OverrideRoute} -> {(int)before.StatusCode}");
+
+        db.RolePermissions.Remove(await db.RolePermissions.SingleAsync(grant =>
+            grant.RoleId == roleId && grant.PermissionId == buildings.Id));
+        await db.SaveChangesAsync();
+        Assert.Contains(ReadBuildings, (await client.GetFromJsonAsync<EffectivePermissions>(PermissionsRoute))!.Permissions);
+        await eviction.EvictAsync(change);
+
+        var refreshed = await client.GetFromJsonAsync<EffectivePermissions>(PermissionsRoute);
+        Assert.DoesNotContain(ReadBuildings, refreshed!.Permissions);
+        Assert.True(refreshed.GeneratedAt < cached.Cache.ExpiresAt);
+        using var revoked = await client.GetAsync(OverrideRoute);
+        await AssertDeniedAsync(revoked, $"No tiene permisos para {buildings.Label}");
+        await AssertAuditAsync(db, limited.Id, "GET", OverrideRoute, ReadBuildings);
+        output.WriteLine($"After revoke and eviction: GET {PermissionsRoute} -> [{string.Join(", ", refreshed.Permissions)}]");
+        output.WriteLine($"Same session: GET {OverrideRoute} -> {(int)revoked.StatusCode} {await revoked.Content.ReadAsStringAsync()}");
+
+        db.RolePermissions.Add(new RolePermission(roleId, readUsers.Id));
+        await db.SaveChangesAsync();
+        await eviction.EvictAsync(change);
+        using var granted = await client.GetAsync(ReadUsersRoute);
+        Assert.Equal(HttpStatusCode.OK, granted.StatusCode);
+        output.WriteLine($"After grant and eviction, same session: GET {ReadUsersRoute} -> {(int)granted.StatusCode}");
+
+        await db.BackofficeRoles.Where(role => role.Id == roleId)
+            .ExecuteUpdateAsync(update => update.SetProperty(role => role.Status, RoleStatus.Inactive));
+        await eviction.EvictAsync(change);
+        using var inactive = await client.GetAsync(ReadUsersRoute);
+        await AssertDeniedAsync(inactive, $"No tiene permisos para {readUsers.Label}");
+        output.WriteLine($"After role inactivation and eviction, same session: GET {ReadUsersRoute} -> {(int)inactive.StatusCode}");
     }
 
     private Task<WebApplication> StartAsync(Action<WebApplication> mapEndpoints) =>

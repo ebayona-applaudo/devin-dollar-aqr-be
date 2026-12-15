@@ -17,6 +17,7 @@ public static class AuthenticationMethods
 public static class LoginResults
 {
     public const string Success = "Exitoso";
+    public const string NoPermissions = "Sin permisos";
     public const string FailedEmptyField = "Fallido - Campo vacío";
     public const string InvalidCredentials = "Credenciales inválidas";
     public const string AccountDisabled = "Cuenta deshabilitada";

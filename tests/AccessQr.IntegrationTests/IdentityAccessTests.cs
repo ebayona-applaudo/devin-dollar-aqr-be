@@ -126,6 +126,48 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
     }
 
     [Fact]
+    public async Task Backoffice_refresh_is_refused_after_the_maximum_session_lifespan()
+    {
+        const int shortLifespan = 10;
+        using var admin = await Keycloak.CreateAdminClientAsync();
+        try
+        {
+            await UpdateRealmAsync(admin, new { ssoSessionMaxLifespan = shortLifespan });
+            var session = await Keycloak.SignInEmployeeAsync("sysadmin@dollarcity.com");
+            Assert.NotNull(session.RefreshToken);
+
+            using var http = new HttpClient();
+            async Task<HttpResponseMessage> RefreshAsync(string refreshToken)
+            {
+                using var form = new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["grant_type"] = "refresh_token",
+                    ["client_id"] = KeycloakFixture.BackofficeClient,
+                    ["refresh_token"] = refreshToken
+                });
+                return await http.PostAsync(new Uri(Keycloak.BaseUrl, "realms/accessqr/protocol/openid-connect/token"), form);
+            }
+
+            using var renewed = await RefreshAsync(session.RefreshToken);
+            Assert.Equal(HttpStatusCode.OK, renewed.StatusCode);
+            var tokens = await renewed.Content.ReadFromJsonAsync<JsonElement>();
+            var refreshToken = tokens.GetProperty("refresh_token").GetString();
+            Assert.NotNull(refreshToken);
+
+            await Task.Delay(TimeSpan.FromSeconds(shortLifespan + 1));
+
+            using var expired = await RefreshAsync(refreshToken);
+            Assert.Equal(HttpStatusCode.BadRequest, expired.StatusCode);
+            var error = await expired.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal("invalid_grant", error.GetProperty("error").GetString());
+        }
+        finally
+        {
+            await UpdateRealmAsync(admin, new { ssoSessionMaxLifespan = 28800 });
+        }
+    }
+
+    [Fact]
     public async Task Brokered_sign_in_links_an_existing_local_account_by_email_instead_of_creating_another()
     {
         using var admin = await Keycloak.CreateAdminClientAsync();
@@ -320,6 +362,41 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
     }
 
     [Fact]
+    public async Task Session_and_permissions_reject_an_expired_access_token()
+    {
+        const int shortLifespan = 10;
+        await using var app = await StartBackendAsync(fixtures.NewDatabase());
+        using var client = app.GetTestClient();
+        using var admin = await Keycloak.CreateAdminClientAsync();
+        try
+        {
+            await UpdateRealmAsync(admin, new { accessTokenLifespan = shortLifespan });
+            var token = (await Keycloak.SignInEmployeeAsync("sysadmin@dollarcity.com")).Token;
+            var claims = KeycloakFixture.Claims(token);
+            var expiry = claims.GetProperty("exp").GetInt64();
+            Assert.Equal(shortLifespan, expiry - claims.GetProperty("iat").GetInt64());
+
+            using var session = await StartSessionAsync(client, token);
+            using var permissions = await RequestPermissionsAsync(client, token);
+            Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+            Assert.Equal(HttpStatusCode.OK, permissions.StatusCode);
+
+            var remaining = DateTimeOffset.FromUnixTimeSeconds(expiry + 1) - DateTimeOffset.UtcNow;
+            if (remaining > TimeSpan.Zero)
+                await Task.Delay(remaining);
+
+            using var expiredSession = await StartSessionAsync(client, token);
+            using var expiredPermissions = await RequestPermissionsAsync(client, token);
+            await AssertErrorAsync(expiredSession, HttpStatusCode.Unauthorized, "INVALID_TOKEN");
+            await AssertErrorAsync(expiredPermissions, HttpStatusCode.Unauthorized, "INVALID_TOKEN");
+        }
+        finally
+        {
+            await UpdateRealmAsync(admin, new { accessTokenLifespan = 300 });
+        }
+    }
+
+    [Fact]
     public async Task Session_links_a_seeded_user_by_email_and_records_the_sign_in()
     {
         var token = (await Keycloak.SignInEmployeeAsync("sysadmin@dollarcity.com")).Token;
@@ -442,6 +519,12 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
         realm["displayName"] = displayName;
         using var update = await admin.PutAsync("accessqr",
             new StringContent(realm.ToJsonString(), System.Text.Encoding.UTF8, "application/json"));
+        update.EnsureSuccessStatusCode();
+    }
+
+    private static async Task UpdateRealmAsync<T>(HttpClient admin, T settings)
+    {
+        using var update = await admin.PutAsJsonAsync("accessqr", settings);
         update.EnsureSuccessStatusCode();
     }
 
