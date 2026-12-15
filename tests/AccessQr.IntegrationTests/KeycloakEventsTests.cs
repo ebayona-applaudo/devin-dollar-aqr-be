@@ -708,8 +708,8 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures, ITestOutputHel
             Task.FromResult<IReadOnlyList<KeycloakAdminEvent>>(events.Where(ev => (clientId is null || ev.ClientId == clientId)
                 && ev.Time >= sinceTimeMs && eventTypes.Contains(ev.Type)).OrderBy(ev => ev.Time).ToArray());
 
-        public Task<string?> GetUserEmailAsync(string userId, CancellationToken cancellationToken = default) =>
-            Task.FromResult<string?>(null);
+        public Task<KeycloakEventUser?> GetUserAsync(string userId, CancellationToken cancellationToken = default) =>
+            Task.FromResult<KeycloakEventUser?>(null);
     }
 
     private static async Task SetLockoutTestRealmAsync(HttpClient admin, JsonElement realm,
