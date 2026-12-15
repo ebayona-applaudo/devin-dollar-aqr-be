@@ -76,6 +76,7 @@ internal static class BackendHost
             app.UseMiddleware<BackofficePermissionMiddleware>();
             app.MapDefaultEndpoints();
             app.MapSessionEndpoints();
+            app.MapPasswordLinkEndpoints();
             app.MapPermissionEndpoints();
             app.MapVisitFormEndpoints();
             app.MapBuildingEndpoints();

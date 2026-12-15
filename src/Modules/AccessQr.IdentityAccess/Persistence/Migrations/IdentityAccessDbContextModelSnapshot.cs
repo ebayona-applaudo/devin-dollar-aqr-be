@@ -64,6 +64,54 @@ namespace AccessQr.IdentityAccess.Persistence.Migrations
                     b.ToTable("BackofficeRoles", "identity_access");
                 });
 
+            modelBuilder.Entity("AccessQr.IdentityAccess.Domain.PasswordLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<int>("FailedAttempts")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Hash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .IsUnicode(false)
+                        .HasColumnType("char(64)")
+                        .IsFixedLength();
+
+                    b.Property<bool>("Locked")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Purpose")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateTimeOffset?>("SupersededAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("UsedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Hash")
+                        .IsUnique();
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("PasswordLinks", "identity_access");
+                });
+
             modelBuilder.Entity("AccessQr.IdentityAccess.Domain.Permission", b =>
                 {
                     b.Property<Guid>("Id")
@@ -164,6 +212,9 @@ namespace AccessQr.IdentityAccess.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<DateTimeOffset?>("FirstPasswordAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("GivenName")
                         .IsRequired()
                         .HasMaxLength(128)
@@ -180,6 +231,9 @@ namespace AccessQr.IdentityAccess.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(16)
                         .HasColumnType("nvarchar(16)");
+
+                    b.Property<DateTimeOffset?>("PasswordLinkLockedUntil")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<string>("Status")
                         .IsRequired()
@@ -368,6 +422,15 @@ namespace AccessQr.IdentityAccess.Persistence.Migrations
                         {
                             t.ExcludeFromMigrations();
                         });
+                });
+
+            modelBuilder.Entity("AccessQr.IdentityAccess.Domain.PasswordLink", b =>
+                {
+                    b.HasOne("AccessQr.IdentityAccess.Domain.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("AccessQr.IdentityAccess.Domain.Permission", b =>

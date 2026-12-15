@@ -33,4 +33,12 @@
   <data name="VISIT_FORM_CUSTOM_IMMUTABLE" xml:space="preserve"><value>The field type cannot change once created.</value></data>
   <data name="EXPORT_TOO_LARGE" xml:space="preserve"><value>The export exceeds the maximum number of records allowed. Apply more filters and try again.</value></data>
   <data name="EXPORT_TIMEOUT" xml:space="preserve"><value>The export took too long. Apply more filters and try again.</value></data>
+  <data name="LINK_USED" xml:space="preserve"><value>This link has already been used</value></data>
+  <data name="LINK_EXPIRED" xml:space="preserve"><value>The access link has expired</value></data>
+  <data name="LINK_INVALID" xml:space="preserve"><value>The access link is invalid. Please request a new one.</value></data>
+  <data name="ACCOUNT_LOCKED" xml:space="preserve"><value>Your account has been temporarily locked for security. Please contact your administrator.</value></data>
+  <data name="PASSWORD_MISMATCH" xml:space="preserve"><value>The passwords do not match. Check that both fields are identical.</value></data>
+  <data name="PASSWORD_REUSED" xml:space="preserve"><value>Your new password cannot be the same as a previously used password. Enter a different one.</value></data>
+  <data name="PASSWORD_BANNED_WORD" xml:space="preserve"><value>The password contains a prohibited word. Please choose a different password.</value></data>
+  <data name="PASSWORD_POLICY" xml:space="preserve"><value>The password does not meet the security requirements. Check the criteria above.</value></data>
 </root>

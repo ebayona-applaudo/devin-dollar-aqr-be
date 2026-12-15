@@ -47,6 +47,7 @@ public partial class Program
         app.UseMiddleware<BackofficePermissionMiddleware>();
         app.MapDefaultEndpoints();
         app.MapSessionEndpoints();
+        app.MapPasswordLinkEndpoints();
         app.MapPermissionEndpoints();
         app.MapRoleEndpoints();
         app.MapUserEndpoints();
