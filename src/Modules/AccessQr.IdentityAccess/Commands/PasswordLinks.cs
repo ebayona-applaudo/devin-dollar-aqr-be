@@ -161,7 +161,10 @@ public sealed class PasswordLinks(
             var firstPassword = user.FirstPasswordAt is null && !await accounts.HasPasswordAsync(keycloakId, ct);
             error = await accounts.SetPasswordAsync(keycloakId, password!, ct);
             if (error is null)
+            {
+                ct = CancellationToken.None;
                 await CompleteChangeAsync(user, link, firstPassword, now, request, ct);
+            }
             else if (link.RecordFailure(Settings.MaxFailedAttempts))
             {
                 if (user.PasswordLinkLockedUntil is not null || await accounts.IsEnabledAsync(keycloakId, ct))
@@ -211,14 +214,31 @@ public sealed class PasswordLinks(
     private async Task CompleteChangeAsync(User user, PasswordLink link, bool firstPassword, DateTimeOffset now,
         PasswordChangeRequestInfo request, CancellationToken ct)
     {
-        var recoveringLinkLock = user.PasswordLinkLockedUntil is not null;
-        if (recoveringLinkLock)
+        var unlocked = false;
+        if (user.PasswordLinkLockedUntil is not null)
         {
-            await accounts.SetEnabledAsync(user.KeycloakId!, true, ct);
-            user.SetPasswordLinkLock(null);
+            try
+            {
+                await accounts.SetEnabledAsync(user.KeycloakId!, true, ct);
+                user.SetPasswordLinkLock(null);
+                unlocked = true;
+            }
+            catch (Exception exception)
+            {
+                logger.LogError("Password changed but account re-enable failed for user {UserId}: {FailureType}.",
+                    user.Id, exception.GetType().Name);
+            }
         }
-        var wasBruteForceLocked = await accounts.ClearBruteForceAsync(user.KeycloakId!, ct);
-        if (recoveringLinkLock || wasBruteForceLocked)
+        try
+        {
+            unlocked |= await accounts.ClearBruteForceAsync(user.KeycloakId!, ct);
+        }
+        catch (Exception exception)
+        {
+            logger.LogError("Password changed but brute-force reset failed for user {UserId}: {FailureType}.",
+                user.Id, exception.GetType().Name);
+        }
+        if (unlocked)
             await RecordLoginAsync(user, now, request, LoginResults.Unlocked, cause: LoginUnlockCauses.PasswordReset, ct: ct);
 
         link.Consume(now);

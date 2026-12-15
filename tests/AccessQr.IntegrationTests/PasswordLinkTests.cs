@@ -209,6 +209,39 @@ public sealed class PasswordLinkTests(BackendFixtures fixtures, ITestOutputHelpe
     }
 
     [Fact]
+    public async Task A_password_accepted_by_Keycloak_consumes_the_link_even_if_brute_force_cleanup_fails()
+    {
+        var failedClear = new FailBruteForceClear();
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings(),
+            configureServices: services => services.AddHttpClient(KeycloakAccounts.ClientName)
+                .AddHttpMessageHandler(() => failedClear));
+        using var api = app.GetTestClient();
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var service = scope.ServiceProvider.GetRequiredService<PasswordLinks>();
+        var user = new User($"cleanup-{Guid.NewGuid():N}@example.test", "Ana", "Pérez", null,
+            UserOrigin.External, UserStatus.Active);
+        db.Users.Add(user);
+        IssuedPasswordLink activation;
+        await using (var transaction = await db.Database.BeginTransactionAsync())
+        {
+            await db.SaveChangesAsync();
+            activation = await service.IssueActivationLink(user.Id);
+            await transaction.CommitAsync();
+        }
+
+        var path = LinkPath + Token(activation.Url);
+        var password = NewPassword();
+        using var changed = await ChangeAsync(api, path, password);
+        Assert.Equal(HttpStatusCode.OK, changed.StatusCode);
+        Assert.Equal(1, failedClear.Failures);
+        Assert.NotNull((await db.PasswordLinks.AsNoTracking().SingleAsync(item => item.UserId == user.Id)).UsedAt);
+        using var replay = await ChangeAsync(api, path, password);
+        Assert.Equal(HttpStatusCode.Gone, replay.StatusCode);
+        Assert.Equal("LINK_USED", (await replay.Content.ReadFromJsonAsync<ApiError>())?.Error);
+    }
+
+    [Fact]
     public async Task Recovery_is_neutral_and_only_the_Keycloak_origin_passes_preflight()
     {
         await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings());
@@ -285,4 +318,20 @@ public sealed class PasswordLinkTests(BackendFixtures fixtures, ITestOutputHelpe
     private static string Token(string url) => new Uri(url).Segments[^1];
 
     private static string NewPassword() => "Q!" + RandomNumberGenerator.GetHexString(16) + "9";
+
+    private sealed class FailBruteForceClear : DelegatingHandler
+    {
+        public int Failures { get; private set; }
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.Method == HttpMethod.Delete
+                && request.RequestUri!.AbsolutePath.Contains("/attack-detection/brute-force/users/", StringComparison.Ordinal))
+            {
+                Failures++;
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            }
+            return base.SendAsync(request, ct);
+        }
+    }
 }
