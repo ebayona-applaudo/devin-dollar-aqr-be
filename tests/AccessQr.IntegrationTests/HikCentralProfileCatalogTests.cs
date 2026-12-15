@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Wolverine.Attributes;
 using Xunit;
 
@@ -148,6 +149,18 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
         Assert.Equal(["Local first", "Local missing from page"], profiles.Select(profile => profile.Name));
         Assert.All(profiles, profile => Assert.Equal(HikCentralProfileSyncState.Active, profile.SyncState));
         Assert.Equal(HikCentralSyncResult.Error, (await db.HikCentralProfileSyncRuns.SingleAsync()).Result);
+    }
+
+    [Fact]
+    public async Task Sync_configuration_rejects_nonvisitor_access_levels_at_startup()
+    {
+        var error = await Assert.ThrowsAsync<OptionsValidationException>(async () =>
+        {
+            await using var app = await StartAsync(configureServices: services =>
+                services.Configure<HikCentralProfileSyncOptions>(options => options.AccessLevelType = 1));
+        });
+        Assert.Equal(typeof(HikCentralProfileSyncOptions), error.OptionsType);
+        Assert.Contains("Only visitor access levels (type 2) can be synchronized.", error.Failures);
     }
 
     [Fact]
