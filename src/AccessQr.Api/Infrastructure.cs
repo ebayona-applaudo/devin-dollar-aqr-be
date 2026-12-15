@@ -105,6 +105,7 @@ public static class Infrastructure
         builder.Services.AddSingleton<LoginPlatformResolver>();
         builder.Services.TryAddScoped<IWebAppRoleResolver, EmptyWebAppRoleResolver>();
         builder.Services.AddScoped<ILoginHistoryUserLookup, LoginHistoryUserLookup>();
+        builder.Services.AddScoped<ILoginHistoryRoleNames, LoginHistoryRoleNames>();
         builder.Services.AddScoped<ILoginEventUserLookup, LoginEventUserLookup>();
         builder.Services.AddScoped<ILoginRecordWriter, LoginRecordWriter>();
         builder.Services.AddOptions<KeycloakEventsOptions>()
@@ -177,6 +178,7 @@ public static class Infrastructure
         builder.Services.AddModuleDbContext<IdentityAccessDbContext>(connectionString, IdentityAccessDbContext.Schema);
         builder.Services.AddModuleDbContext<CatalogsDbContext>(connectionString, CatalogsDbContext.Schema);
         builder.Services.AddScoped<GetVisitFormConfiguration>();
+        builder.Services.AddScoped<GetActiveRejectionReasons>();
         builder.Services.AddScoped<SaveVisitFormConfiguration>();
         builder.Services.AddModuleDbContext<PeopleDbContext>(connectionString, PeopleDbContext.Schema);
         builder.Services.AddModuleDbContext<VisitsDbContext>(connectionString, VisitsDbContext.Schema);

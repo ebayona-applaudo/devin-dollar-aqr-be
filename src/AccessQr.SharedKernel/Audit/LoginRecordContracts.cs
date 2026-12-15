@@ -97,3 +97,9 @@ public interface ILoginHistoryUserLookup
         IReadOnlyCollection<LoginHistoryUserQuery> queries,
         CancellationToken cancellationToken = default);
 }
+
+/// <summary>Current Backoffice and Web App role names, used to show stored role snapshots in today's casing.</summary>
+public interface ILoginHistoryRoleNames
+{
+    Task<IReadOnlyList<string>> GetCurrentNamesAsync(CancellationToken cancellationToken = default);
+}
