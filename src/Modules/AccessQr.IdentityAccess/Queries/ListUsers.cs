@@ -19,7 +19,7 @@ public sealed record UserListResult(string Tab, UserListCounters Counters, Pagin
 
 public static class ListUsersHandler
 {
-    private sealed record UserRow
+    internal sealed record UserRow
     {
         public Guid Id { get; init; }
         public string? Code { get; init; }
@@ -32,6 +32,7 @@ public static class ListUsersHandler
         public DateTimeOffset CreatedAt { get; init; }
         public DateTimeOffset UpdatedAt { get; init; }
         public string? LowestRole { get; init; }
+        public required UserListRole[] Roles { get; init; }
     }
 
     private static readonly Dictionary<string, Func<IQueryable<UserRow>, bool, IOrderedQueryable<UserRow>>> Sorts =
@@ -55,17 +56,36 @@ public static class ListUsersHandler
 
     public static IEnumerable<string> SortKeys => Sorts.Keys;
 
+    private const string DefaultSort = "createdAt";
+
     [NonTransactional]
     public static async Task<UserListResult> Handle(ListUsers request, IdentityAccessDbContext db,
         CancellationToken cancellationToken)
     {
-        var users = db.Users.AsNoTracking().Where(user => user.Roles.Any());
+        var users = BackofficeUsers(db);
         var counters = await users.GroupBy(_ => 1)
             .Select(group => new UserListCounters(
                 group.Count(user => user.ArchivedAt == null && user.Status == UserStatus.Active),
                 group.Count(user => user.ArchivedAt == null && user.Status == UserStatus.Inactive),
                 group.Count(user => user.ArchivedAt != null)))
             .SingleOrDefaultAsync(cancellationToken) ?? new UserListCounters(0, 0, 0);
+        var (pagination, page) = await ListQuery.ReadAsync(Filter(request, db, users), request.Page, Sorts,
+            DefaultSort, false, row => row.Id, cancellationToken);
+        var items = page.Select(row => new UserListItem(row.Id, row.Code, row.Email, row.FirstName, row.LastName,
+            row.Department, row.Status == UserStatus.Active && row.ArchivedAt == null ? "ACTIVE" : "INACTIVE",
+            row.ArchivedAt, row.Roles, row.CreatedAt, row.UpdatedAt,
+            row.Roles.Any(role => role.Name == ActiveSystemAdministrators.RoleName))).ToArray();
+        return new UserListResult(request.Tab, counters, pagination, items);
+    }
+
+    internal static IOrderedQueryable<UserRow> ExportRows(ListUsers request, IdentityAccessDbContext db) =>
+        ListQuery.Order(Filter(request, db, BackofficeUsers(db)), request.Page, Sorts, DefaultSort, false, row => row.Id);
+
+    private static IQueryable<User> BackofficeUsers(IdentityAccessDbContext db) =>
+        db.Users.AsNoTracking().Where(user => user.Roles.Any());
+
+    private static IQueryable<UserRow> Filter(ListUsers request, IdentityAccessDbContext db, IQueryable<User> users)
+    {
         users = request.Tab switch
         {
             "ARCHIVED" => users.Where(user => user.ArchivedAt != null),
@@ -90,7 +110,7 @@ public static class ListUsersHandler
             users = users.Where(user => user.Roles.Any(link => matchingRoles.Any(role => role.Id == link.RoleId)));
         }
 
-        var rows = users
+        return users
             .WhereTextContains(user => user.BusinessCode!, request.Code)
             .WhereTextContains(user => user.GivenName + " " + user.Surname, request.Name)
             .WhereTextContains(user => user.Email, request.Email)
@@ -113,26 +133,11 @@ public static class ListUsersHandler
                     ? roles.Where(role => user.Roles.Any(link => link.RoleId == role.Id))
                         .OrderBy(role => EF.Functions.Collate(role.Name, ListQuery.TextCollation))
                         .Select(role => role.Name).FirstOrDefault()
-                    : null
+                    : null,
+                Roles = (from link in user.Roles
+                         join role in roles on link.RoleId equals role.Id
+                         orderby EF.Functions.Collate(role.Name, ListQuery.TextCollation), role.Id
+                         select new UserListRole(role.Id, role.Name)).ToArray()
             });
-        var (pagination, page) = await ListQuery.ReadAsync(rows, request.Page, Sorts, "createdAt", false,
-            row => row.Id, cancellationToken);
-        if (page.Length == 0)
-            return new UserListResult(request.Tab, counters, pagination, []);
-
-        var ids = page.Select(row => row.Id).ToArray();
-        var links = await (from link in db.Set<UserRole>().AsNoTracking()
-                           join role in roles on link.RoleId equals role.Id
-                           where ids.Contains(link.UserId)
-                           orderby EF.Functions.Collate(role.Name, ListQuery.TextCollation), role.Id
-                           select new { link.UserId, Role = new UserListRole(role.Id, role.Name) })
-            .ToListAsync(cancellationToken);
-        var rolesByUser = links.ToLookup(link => link.UserId, link => link.Role);
-
-        var items = page.Select(row => new UserListItem(row.Id, row.Code, row.Email, row.FirstName, row.LastName,
-            row.Department, row.Status == UserStatus.Active && row.ArchivedAt == null ? "ACTIVE" : "INACTIVE",
-            row.ArchivedAt, rolesByUser[row.Id].ToArray(), row.CreatedAt, row.UpdatedAt,
-            rolesByUser[row.Id].Any(role => role.Name == ActiveSystemAdministrators.RoleName))).ToArray();
-        return new UserListResult(request.Tab, counters, pagination, items);
     }
 }
