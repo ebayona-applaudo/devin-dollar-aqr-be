@@ -85,6 +85,7 @@ public static class Infrastructure
         builder.Services.AddSingleton<LoginPlatformResolver>();
         builder.Services.TryAddScoped<IWebAppRoleResolver, EmptyWebAppRoleResolver>();
         builder.Services.AddScoped<ILoginHistoryUserLookup, LoginHistoryUserLookup>();
+        builder.Services.AddScoped<ILoginHistoryRoleNames, LoginHistoryRoleNames>();
         builder.Services.AddScoped<ILoginEventUserLookup, LoginEventUserLookup>();
         builder.Services.AddScoped<ILoginRecordWriter, LoginRecordWriter>();
         builder.Services.AddOptions<KeycloakEventsOptions>()
@@ -95,6 +96,9 @@ public static class Infrastructure
                 var interval = builder.Configuration.GetValue<TimeSpan?>("Auth:KeycloakEventsInterval");
                 if (interval is { } configured && configured > TimeSpan.Zero)
                     options.Interval = configured;
+                var lockoutDuration = builder.Configuration.GetValue<TimeSpan?>("Auth:LockoutDuration");
+                if (lockoutDuration is { } duration && duration > TimeSpan.Zero)
+                    options.LockoutDuration = duration;
                 options.MessagingConnectionString = connectionString;
             });
         builder.Services.AddHttpClient<IKeycloakEventsClient, KeycloakEventsClient>(client =>
@@ -136,7 +140,10 @@ public static class Infrastructure
         builder.Services.AddModuleDbContext<IdentityAccessDbContext>(connectionString, IdentityAccessDbContext.Schema);
         builder.Services.AddModuleDbContext<CatalogsDbContext>(connectionString, CatalogsDbContext.Schema);
         builder.Services.AddScoped<GetVisitFormConfiguration>();
+        builder.Services.AddScoped<ListHikCentralProfiles>();
+        builder.Services.AddScoped<GetActiveRejectionReasons>();
         builder.Services.AddScoped<SaveVisitFormConfiguration>();
+        builder.Services.AddScoped<ChangeBuildingStatus>();
         builder.Services.AddModuleDbContext<PeopleDbContext>(connectionString, PeopleDbContext.Schema);
         builder.Services.AddModuleDbContext<VisitsDbContext>(connectionString, VisitsDbContext.Schema);
         builder.Services.AddModuleDbContext<CredentialsDbContext>(connectionString, CredentialsDbContext.Schema);
@@ -213,5 +220,13 @@ public static class Infrastructure
             scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
         await BuildingAdministratorSeed.ApplyAsync(scope.ServiceProvider, cancellationToken);
+    }
+
+    internal static async Task SeedDevelopmentCatalogAsync(this IServiceProvider services, CancellationToken cancellationToken = default)
+    {
+        await using var scope = services.CreateAsyncScope();
+        await HikCentralDevelopmentSeed.ApplyAsync(scope.ServiceProvider.GetRequiredService<CatalogsDbContext>(),
+            scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
+            scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
     }
 }

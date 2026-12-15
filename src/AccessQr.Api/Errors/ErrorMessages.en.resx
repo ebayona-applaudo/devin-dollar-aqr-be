@@ -9,6 +9,8 @@
   <data name="VISIT_FORM_CONFIGURATION_CONFLICT" xml:space="preserve"><value>Another user changed the configuration. Reload the page to see the changes.</value></data>
   <data name="VISIT_FORM_LOCKED_FIELD" xml:space="preserve"><value>This field cannot be disabled</value></data>
   <data name="VISIT_FORM_REQUIRED_DISABLED" xml:space="preserve"><value>A disabled field cannot be required.</value></data>
+  <data name="VISIT_FORM_INVALID_REJECTION_REASONS" xml:space="preserve"><value>Send each registered rejection reason exactly once.</value></data>
+  <data name="VISIT_FORM_REJECTION_REASON_REQUIRED" xml:space="preserve"><value>At least one rejection reason must be active.</value></data>
   <data name="VISIT_FORM_MAX_VISITORS_REQUIRED" xml:space="preserve"><value>This field is required</value></data>
   <data name="VISIT_FORM_MAX_VISITORS_POSITIVE" xml:space="preserve"><value>Must be greater than 0</value></data>
   <data name="VISIT_FORM_MAX_VISITORS_INTEGER" xml:space="preserve"><value>Only positive whole numbers are accepted</value></data>
@@ -23,6 +25,8 @@
   <data name="FORBIDDEN" xml:space="preserve"><value>You don’t have permission to perform this action.</value></data>
   <data name="NOT_FOUND" xml:space="preserve"><value>The resource was not found.</value></data>
   <data name="OPTION_LIST_NOT_FOUND" xml:space="preserve"><value>The option list was not found.</value></data>
+  <data name="BUILDING_NOT_FOUND" xml:space="preserve"><value>The building was not found.</value></data>
+  <data name="INVALID_TRANSITION" xml:space="preserve"><value>The building does not allow this status change.</value></data>
   <data name="CONFLICT" xml:space="preserve"><value>The request conflicts with the current state.</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>An unexpected error occurred.</value></data>
   <data name="REQUEST_ERROR" xml:space="preserve"><value>The request could not be processed.</value></data>

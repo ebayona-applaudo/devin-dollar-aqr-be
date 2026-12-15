@@ -10,7 +10,11 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
     public const string Schema = "catalogs";
 
     public DbSet<VisitFormConfiguration> VisitFormConfigurations => Set<VisitFormConfiguration>();
+    public DbSet<HikCentralProfile> HikCentralProfiles => Set<HikCentralProfile>();
+    public DbSet<HikCentralExemptProfileName> HikCentralExemptProfileNames => Set<HikCentralExemptProfileName>();
+    public DbSet<HikCentralProfileSyncRun> HikCentralProfileSyncRuns => Set<HikCentralProfileSyncRun>();
     public DbSet<Building> Buildings => Set<Building>();
+    public DbSet<RejectionReason> RejectionReasons => Set<RejectionReason>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -20,7 +24,8 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
         building.Property<long>("CodeNumber").HasComputedColumnSql("CONVERT(bigint, SUBSTRING([Code], 4, 29))", stored: true);
         building.Property(row => row.Name).HasMaxLength(100);
         building.Property(row => row.Address).HasMaxLength(200);
-        building.Property(row => row.Status).HasConversion<string>().HasMaxLength(8);
+        building.Property(row => row.Status).HasConversion<string>().HasMaxLength(8).IsConcurrencyToken();
+        building.Property(row => row.ArchivedAt).IsConcurrencyToken();
         building.Property(row => row.ActiveTenantCount).HasDefaultValue(0);
         building.HasIndex(row => row.Code).IsUnique();
         building.HasIndex(row => new { row.ArchivedAt, row.Status, row.Name });
@@ -36,5 +41,37 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
         field.Property(row => row.Name).HasMaxLength(200);
         field.Property(row => row.Type).HasMaxLength(50);
         field.HasIndex(row => new { row.ConfigurationId, row.Key }).IsUnique();
+
+        var profile = modelBuilder.Entity<HikCentralProfile>();
+        profile.Property(row => row.HikCentralId).HasMaxLength(64);
+        profile.HasIndex(row => row.HikCentralId).IsUnique();
+        profile.Property(row => row.Name).HasMaxLength(32);
+        profile.Property(row => row.Description).HasMaxLength(128);
+        profile.Property(row => row.SyncState).HasMaxLength(24).HasConversion(
+            state => state == HikCentralProfileSyncState.Active ? "ACTIVE" : "DELETED_IN_HIKCENTRAL",
+            state => state == "ACTIVE" ? HikCentralProfileSyncState.Active : HikCentralProfileSyncState.DeletedInHikCentral);
+        profile.HasIndex(row => new { row.SyncState, row.Name });
+
+        var exemptName = modelBuilder.Entity<HikCentralExemptProfileName>();
+        exemptName.Property(row => row.Name).HasMaxLength(32).UseCollation("Latin1_General_100_CI_AS");
+        exemptName.HasIndex(row => row.Name).IsUnique();
+
+        var syncRun = modelBuilder.Entity<HikCentralProfileSyncRun>();
+        syncRun.Property(row => row.Origin).HasMaxLength(9).HasConversion(
+            origin => origin == HikCentralSyncOrigin.Manual ? "MANUAL" : "SCHEDULED",
+            origin => origin == "MANUAL" ? HikCentralSyncOrigin.Manual : HikCentralSyncOrigin.Scheduled);
+        syncRun.Property(row => row.Result).HasMaxLength(7).HasConversion(
+            result => result == HikCentralSyncResult.Success ? "SUCCESS" : "ERROR",
+            result => result == "SUCCESS" ? HikCentralSyncResult.Success : HikCentralSyncResult.Error);
+        syncRun.Property(row => row.ActorEmail).HasMaxLength(256);
+        syncRun.Property(row => row.OriginIp).HasMaxLength(45);
+        syncRun.Property(row => row.ErrorCode).HasMaxLength(128);
+        syncRun.HasIndex(row => new { row.Result, row.EndedAt });
+
+        var reason = modelBuilder.Entity<RejectionReason>();
+        reason.Property(row => row.Code).HasMaxLength(100);
+        reason.Property(row => row.Name).HasMaxLength(200);
+        reason.HasIndex(row => row.Code).IsUnique();
+        reason.HasIndex(row => row.Order).IsUnique();
     }
 }

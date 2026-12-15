@@ -9,8 +9,10 @@ using Microsoft.EntityFrameworkCore;
 namespace AccessQr.Catalogs.Commands;
 
 public sealed record VisitFormSaveRequest(int? Version, VisitFormFieldUpdate?[]? Fields,
-    JsonElement? MaxVisitorsPerRequest, VisitFormCustomFieldUpdate?[]? CustomFields = null);
+    JsonElement? MaxVisitorsPerRequest, VisitFormRejectionReasonUpdate?[]? RejectionReasons,
+    VisitFormCustomFieldUpdate?[]? CustomFields = null);
 public sealed record VisitFormFieldUpdate(string? Key, bool? Enabled, bool? Required);
+public sealed record VisitFormRejectionReasonUpdate(Guid? Id, bool? Active);
 public sealed record VisitFormCustomFieldUpdate(Guid? Id, string? Section, string? Name, string? Type,
     bool? Enabled, bool? Required);
 public sealed record VisitFormIssue(string Field, string Code);
@@ -25,6 +27,8 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
         string? ipAddress, string correlationId, CancellationToken cancellationToken)
     {
         var configuration = await db.VisitFormConfigurations.Include(row => row.Fields).SingleAsync(cancellationToken);
+        var reasons = await db.RejectionReasons.OrderBy(reason => reason.Order)
+            .ToDictionaryAsync(reason => reason.Id, cancellationToken);
         var predefined = configuration.Fields.Where(field => field.Predefined)
             .ToDictionary(field => field.Key!, StringComparer.Ordinal);
         var custom = configuration.Fields.Where(field => !field.Predefined && field.DeletedAt is null)
@@ -49,6 +53,18 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
         }
         foreach (var key in predefined.Keys.Where(key => !updates.ContainsKey(key)))
             issues.Add(new(key, "VISIT_FORM_MISSING_FIELD"));
+        var reasonUpdates = new Dictionary<Guid, bool>();
+        foreach (var update in request.RejectionReasons ?? [])
+        {
+            if (update?.Id is not { } id || !reasons.ContainsKey(id) || update.Active is not { } active ||
+                !reasonUpdates.TryAdd(id, active))
+                issues.Add(new("rejectionReasons", "VISIT_FORM_INVALID_REJECTION_REASONS"));
+        }
+        if (request.RejectionReasons is null || reasonUpdates.Count != reasons.Count)
+            issues.Add(new("rejectionReasons", "VISIT_FORM_INVALID_REJECTION_REASONS"));
+        if (reasons.Count > 0 && !issues.Any(issue => issue.Field == "rejectionReasons") &&
+            !reasonUpdates.ContainsValue(true))
+            issues.Add(new("rejectionReasons", "VISIT_FORM_REJECTION_REASON_REQUIRED"));
         if (request.CustomFields is not null)
             ValidateCustomFields(request.CustomFields, custom, predefined.Values, issues);
         if (issues.Count > 0)
@@ -70,6 +86,15 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
             before.Add(new FieldFlags(key, field.Enabled, field.Required));
             after.Add(new FieldFlags(key, enabled, required));
             field.SetFlags(enabled, required);
+        }
+        foreach (var (id, reason) in reasons)
+        {
+            var active = reasonUpdates[id];
+            if (reason.Active == active)
+                continue;
+            before.Add(new RejectionReasonFlags(id, reason.Name, reason.Active));
+            after.Add(new RejectionReasonFlags(id, reason.Name, active));
+            reason.SetActive(active);
         }
         if (request.CustomFields is not null)
         {
@@ -130,7 +155,7 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
             }
         }
 
-        return new(VisitFormResult.From(configuration), []);
+        return new(VisitFormResult.From(configuration, reasons.Values), []);
     }
 
     private static void ValidateCustomFields(VisitFormCustomFieldUpdate?[] updates,
@@ -200,4 +225,5 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
     }
 
     private sealed record FieldFlags(string Key, bool Enabled, bool Required);
+    private sealed record RejectionReasonFlags(Guid Id, string Name, bool Active);
 }

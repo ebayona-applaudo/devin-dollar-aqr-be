@@ -3,6 +3,7 @@ using AccessQr.Api.Authentication;
 using AccessQr.Api.Configuration;
 using AccessQr.Api.Errors;
 using AccessQr.Api.HikCentral;
+using AccessQr.Api.History;
 using AccessQr.Api.Options;
 using AccessQr.Audit.Commands;
 using AccessQr.CorporateDirectory;
@@ -15,6 +16,7 @@ if (app.Environment.IsDevelopment())
 {
     await app.Services.MigrateAccessQrModulesAsync();
     await app.Services.SeedAccessQrAsync();
+    await app.Services.SeedDevelopmentCatalogAsync();
 }
 
 await app.RunAsync();
@@ -51,6 +53,8 @@ public partial class Program
         app.MapRoleEndpoints();
         app.MapUserEndpoints();
         app.MapVisitFormEndpoints();
+        app.MapHikCentralProfileEndpoints();
+        app.MapLoginHistoryEndpoints();
         app.MapBuildingEndpoints();
         app.MapOptionListEndpoints();
         return app;

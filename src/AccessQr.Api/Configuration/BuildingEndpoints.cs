@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AccessQr.Api.Errors;
+using AccessQr.Catalogs.Commands;
 using AccessQr.Catalogs.Domain;
 using AccessQr.Catalogs.Queries;
 using AccessQr.CorporateDirectory;
@@ -7,6 +8,8 @@ using AccessQr.IdentityAccess.Permissions;
 using AccessQr.SharedKernel.Errors;
 using AccessQr.SharedKernel.Persistence;
 using AccessQr.SharedKernel.Time;
+using FluentValidation;
+using FluentValidation.Results;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Wolverine;
@@ -37,6 +40,30 @@ public static class BuildingEndpoints
         endpoints.MapGet(Path + "/admin-candidates", SearchAsync).RequireBackofficePermission(UpdatePermission);
         endpoints.MapGet(Path + "/form-settings", SettingsAsync).RequireBackofficePermission(UpdatePermission);
         endpoints.MapPost(Path, CreateAsync).RequireBackofficePermission(UpdatePermission);
+        endpoints.MapPatch("/api/v1/buildings/{id:guid}/status/{status}", async (Guid id, string status,
+                HttpContext context, GetEffectivePermissions permissions, ChangeBuildingStatus command,
+                CancellationToken cancellationToken) =>
+            {
+                var target = status switch
+                {
+                    "ACTIVE" => BuildingStatus.Active,
+                    "INACTIVE" => BuildingStatus.Inactive,
+                    _ => throw new ValidationException([new ValidationFailure(nameof(status), status)])
+                };
+                var actor = await ActorAsync(context, permissions, cancellationToken);
+                return TypedResults.Ok(await command.ChangeStatusAsync(id, target, actor,
+                    context.Connection.RemoteIpAddress?.ToString(), context.TraceIdentifier, cancellationToken));
+            })
+            .RequireBackofficePermission(UpdatePermission);
+        endpoints.MapPatch("/api/v1/buildings/{id:guid}/unarchive", async (Guid id, HttpContext context,
+                GetEffectivePermissions permissions, ChangeBuildingStatus command,
+                CancellationToken cancellationToken) =>
+            {
+                var actor = await ActorAsync(context, permissions, cancellationToken);
+                return TypedResults.Ok(await command.UnarchiveAsync(id, actor,
+                    context.Connection.RemoteIpAddress?.ToString(), context.TraceIdentifier, cancellationToken));
+            })
+            .RequireBackofficePermission(UpdatePermission);
     }
 
     private static int Maximum(IConfiguration configuration) =>
@@ -125,11 +152,10 @@ public static class BuildingEndpoints
                 return Error(409, "DUPLICATE_BUILDING_ADMIN");
             employees.Add(new BuildingEmployee(canonical, found));
         }
-        var actor = await permissions.HandleAsync(context.User.FindFirstValue("sub"),
-            context.User.FindFirstValue("email"), cancellationToken);
+        var actor = await ActorAsync(context, permissions, cancellationToken);
         var result = await bus.InvokeAsync<BuildingListItem>(new CreateBuilding(name, address,
             request.Status == "ACTIVE" ? BuildingStatus.Active : BuildingStatus.Inactive, employees.ToArray(),
-            request.SendInvitation, actor.UserId.ToString(), context.Connection.RemoteIpAddress?.ToString(),
+            request.SendInvitation, actor.ToString(), context.Connection.RemoteIpAddress?.ToString(),
             context.TraceIdentifier, offset.Hours), cancellationToken);
         return TypedResults.Created($"{Path}/{result.Id}", result);
     }
@@ -160,4 +186,9 @@ public static class BuildingEndpoints
 
     public sealed record CreateBuildingRequest(string? Name, string? Address, string? Status,
         string? PrincipalAdminEmail, string?[]? SecondaryAdminEmails, bool SendInvitation);
+
+    private static async Task<Guid> ActorAsync(HttpContext context, GetEffectivePermissions permissions,
+        CancellationToken cancellationToken) =>
+        (await permissions.HandleAsync(context.User.FindFirstValue("sub"), context.User.FindFirstValue("email"),
+            cancellationToken)).UserId;
 }

@@ -138,10 +138,11 @@ public sealed class LoginRecordUnitTests
         Assert.NotNull(disabled);
         Assert.Equal(LoginResults.AccountDisabled, disabled.Result);
 
-        var unmapped = KeycloakLoginEventMapper.Map(new KeycloakAdminEvent(
+        var temporarilyDisabled = KeycloakLoginEventMapper.Map(new KeycloakAdminEvent(
             "ev-5", time, "LOGIN_ERROR", "accessqr-webapp", "kc-2", "198.51.100.4", "user_temporarily_disabled",
             new Dictionary<string, string> { ["username"] = "ext.host@example.com" }));
-        Assert.Null(unmapped);
+        Assert.NotNull(temporarilyDisabled);
+        Assert.Equal(LoginResults.AccountDisabled, temporarilyDisabled.Result);
 
         var loginSuccess = KeycloakLoginEventMapper.Map(new KeycloakAdminEvent(
             "ev-6", time, "LOGIN", "accessqr-webapp", "kc-1", "198.51.100.5", null, null));
