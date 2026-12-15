@@ -46,8 +46,9 @@ public sealed class BackofficePermissionMiddleware(RequestDelegate next)
             context.TraceIdentifier));
         await db.SaveChangesAsync(cancellationToken);
 
-        var message = permission.DenialMessage ?? await DefaultDenialMessageAsync(db, permission.AnyOf[0],
-            cancellationToken);
+        var message = permission.DenialMessage is { } custom
+            ? PermissionDenialMessage.Custom(custom, CultureInfo.CurrentUICulture)
+            : await DefaultDenialMessageAsync(db, permission.AnyOf[0], cancellationToken);
         throw new BackofficePermissionDeniedException(message);
     }
 
