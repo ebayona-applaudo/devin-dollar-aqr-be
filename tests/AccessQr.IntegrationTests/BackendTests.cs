@@ -1,14 +1,18 @@
 using System.Net;
 using System.Net.Http.Json;
+using AccessQr.Api;
 using AccessQr.Audit.Persistence;
 using AccessQr.IdentityAccess.Persistence;
 using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.Errors;
 using AccessQr.SharedKernel.Persistence;
+using AccessQr.SharedKernel.Time;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.DependencyInjection;
 using Wolverine;
 using Xunit;
@@ -35,6 +39,47 @@ public sealed class BackendTests(BackendFixtures sql)
             schemas.Add(reader.GetString(0));
 
         Assert.Equal(new[] { "audit", "catalogs", "credentials", "identifiers", "identity_access", "notifications", "people", "visits" }, schemas);
+    }
+
+    [Fact]
+    public async Task Role_timestamp_migration_preserves_the_original_seed_time()
+    {
+        var connectionString = sql.NewDatabase();
+        var auditOptions = new DbContextOptionsBuilder<AuditDbContext>();
+        auditOptions.UseModuleSqlServer<AuditDbContext>(connectionString, AuditDbContext.Schema);
+        await using var audit = new AuditDbContext(auditOptions.Options);
+        await audit.Database.MigrateAsync();
+
+        var identityOptions = new DbContextOptionsBuilder<IdentityAccessDbContext>();
+        identityOptions.UseModuleSqlServer<IdentityAccessDbContext>(connectionString, IdentityAccessDbContext.Schema);
+        await using var db = new IdentityAccessDbContext(identityOptions.Options);
+        await db.GetService<IMigrator>().MigrateAsync("20261214224446_AddPermissionCatalog");
+
+        var seeded = Guid.CreateVersion7();
+        var withoutAudit = Guid.CreateVersion7();
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO [identity_access].[BackofficeRoles] ([Id], [Name], [Description], [Status], [IsProtected])
+            VALUES ({seeded}, N'Seeded role', N'', N'Active', 0),
+                   ({withoutAudit}, N'Unaudited role', N'', N'Active', 0);
+            """);
+        var created = new DateTimeOffset(2026, 12, 10, 3, 30, 0, TimeSpan.Zero);
+        await audit.Database.ExecuteSqlInterpolatedAsync($"""
+            INSERT INTO [audit].[Records] ([Id], [Actor], [Action], [EntityType], [EntityId], [OccurredAtUtc], [CorrelationId])
+            VALUES ({Guid.CreateVersion7()}, N'system', N'seed', N'BackofficeRole', {seeded.ToString()}, {created.AddDays(1)}, N'identity-seed'),
+                   ({Guid.CreateVersion7()}, N'system', N'seed', N'BackofficeRole', {seeded.ToString()}, {created}, N'identity-seed'),
+                   ({Guid.CreateVersion7()}, N'system', N'seed', N'RolePermission', {seeded.ToString()}, {created.AddDays(-1)}, N'identity-seed');
+            """);
+
+        var clock = new UtcClock(TimeProvider.System);
+        var before = clock.UtcNow;
+        await db.Database.MigrateAsync();
+        var after = clock.UtcNow;
+
+        var roles = await db.BackofficeRoles.ToDictionaryAsync(role => role.Id);
+        Assert.Equal(created, roles[seeded].CreatedAt);
+        Assert.Equal(created, roles[seeded].UpdatedAt);
+        Assert.InRange(roles[withoutAudit].CreatedAt, before, after);
+        Assert.Equal(roles[withoutAudit].CreatedAt, roles[withoutAudit].UpdatedAt);
     }
 
     [Fact]

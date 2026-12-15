@@ -322,8 +322,8 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
         await using var app = await StartBackendAsync(fixtures.NewDatabase());
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
-        var custom = new BackofficeRole("A Test", "", RoleStatus.Active, false);
-        var inactive = new BackofficeRole("Inactive Test", "", RoleStatus.Inactive, false);
+        var custom = new BackofficeRole("A Test", "", RoleStatus.Active, false, DateTimeOffset.UnixEpoch);
+        var inactive = new BackofficeRole("Inactive Test", "", RoleStatus.Inactive, false, DateTimeOffset.UnixEpoch);
         var user = await db.Users.Include(u => u.Roles).SingleAsync(u => u.Email == "dual.role@dollarcity.com");
         var other = await db.Users.SingleAsync(u => u.Email == "no.role@dollarcity.com");
         user.AssignRole(custom);

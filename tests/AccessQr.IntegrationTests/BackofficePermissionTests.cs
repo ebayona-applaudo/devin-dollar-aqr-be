@@ -82,7 +82,7 @@ public sealed class BackofficePermissionTests(BackendFixtures fixtures, ITestOut
         using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
-        var custom = new BackofficeRole("U02.2 test role", "", RoleStatus.Active, false);
+        var custom = new BackofficeRole("U02.2 test role", "", RoleStatus.Active, false, DateTimeOffset.UnixEpoch);
         var tester = await db.Users.SingleAsync(user => user.Email == "no.role@dollarcity.com");
         var inactive = await db.Users.SingleAsync(user => user.Email == "inactive.user@dollarcity.com");
         var limited = await db.Users.SingleAsync(user => user.Email == "bo.limited@dollarcity.com");

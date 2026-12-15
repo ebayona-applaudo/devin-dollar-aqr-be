@@ -45,6 +45,7 @@ public partial class Program
         app.MapDefaultEndpoints();
         app.MapSessionEndpoints();
         app.MapPermissionEndpoints();
+        app.MapRoleEndpoints();
         return app;
     }
 }
