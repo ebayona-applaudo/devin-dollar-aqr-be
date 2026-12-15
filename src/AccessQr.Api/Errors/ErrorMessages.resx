@@ -14,6 +14,7 @@
   <data name="VISIT_FORM_MISSING_FIELD" xml:space="preserve"><value>Falta este campo predefinido.</value></data>
   <data name="UNAUTHENTICATED" xml:space="preserve"><value>Debe iniciar sesión para continuar.</value></data>
   <data name="TOKEN_MISSING" xml:space="preserve"><value>Debe iniciar sesión para continuar.</value></data>
+  <data name="MFA_REQUIRED" xml:space="preserve"><value>Debe iniciar sesión para continuar.</value></data>
   <data name="INVALID_TOKEN" xml:space="preserve"><value>Hubo un problema con tu sesión. Por favor, inicia sesión nuevamente.</value></data>
   <data name="USER_RESOLUTION_UNAVAILABLE" xml:space="preserve"><value>No fue posible resolver su usuario. Intente de nuevo.</value></data>
   <data name="FORBIDDEN" xml:space="preserve"><value>No tienes permiso para realizar esta acción.</value></data>
