@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace AccessQr.Notifications.Persistence.Migrations
 {
     [DbContext(typeof(NotificationsDbContext))]
-    [Migration("20261215000526_AddRequestResolutionEmails")]
-    partial class AddRequestResolutionEmails
+    [Migration("20261215000706_AddInvitationEmails")]
+    partial class AddInvitationEmails
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -45,6 +45,10 @@ namespace AccessQr.Notifications.Persistence.Migrations
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
 
+                    b.Property<string>("IdempotencyKey")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
                     b.Property<string>("IpAddress")
                         .HasMaxLength(45)
                         .HasColumnType("nvarchar(45)");
@@ -62,12 +66,6 @@ namespace AccessQr.Notifications.Persistence.Migrations
                     b.Property<string>("Recipient")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
-
-                    b.Property<Guid?>("RequesterUserId")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<Guid?>("ResolvedRequestId")
-                        .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTimeOffset?>("SendingStartedAt")
                         .HasColumnType("datetimeoffset");
@@ -92,9 +90,9 @@ namespace AccessQr.Notifications.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ResolvedRequestId")
+                    b.HasIndex("IdempotencyKey")
                         .IsUnique()
-                        .HasFilter("[ResolvedRequestId] IS NOT NULL");
+                        .HasFilter("[IdempotencyKey] IS NOT NULL");
 
                     b.HasIndex("TemplateId");
 

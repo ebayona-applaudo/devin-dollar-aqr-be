@@ -39,11 +39,12 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
         var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
         var resolution = Resolution(status, address.Replace("@", $"+{Guid.NewGuid():N}@"));
         var command = new QueueTestRequestResolution(resolution);
-        var queued = Assert.IsType<NotificationResult>(await bus.InvokeAsync<NotificationResult?>(command));
+        var queued = Assert.IsType<NotificationResult>(await bus.InvokeAsync<NotificationResult>(command));
         var differentOutcome = status == RequestResolutionStatus.Rejected
             ? RequestResolutionStatus.Approved : RequestResolutionStatus.Rejected;
-        Assert.Null(await bus.InvokeAsync<NotificationResult?>(new QueueTestRequestResolution(
-            resolution with { Status = differentOutcome })));
+        var duplicate = await bus.InvokeAsync<NotificationResult>(new QueueTestRequestResolution(
+            resolution with { Status = differentOutcome }));
+        Assert.Equal(queued.Id, duplicate.Id);
 
         await WaitUntilAsync(async () => await ReadStatusAsync(db, queued.Id) == NotificationStatus.Sent);
         var received = await AssertMailAsync(resolution.Requester.Email, $"Solicitud SOL-2026-001 {outcome}");
@@ -118,10 +119,9 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
         var second = otherScope.ServiceProvider.GetRequiredService<IMessageBus>();
         var resolution = Resolution(RequestResolutionStatus.Approved);
         var results = await Task.WhenAll(
-            first.InvokeAsync<NotificationResult?>(new QueueTestRequestResolution(resolution)),
-            second.InvokeAsync<NotificationResult?>(new QueueTestRequestResolution(resolution)));
-        Assert.Single(results.OfType<NotificationResult>());
-        Assert.Single(results, result => result is null);
+            first.InvokeAsync<NotificationResult>(new QueueTestRequestResolution(resolution)),
+            second.InvokeAsync<NotificationResult>(new QueueTestRequestResolution(resolution)));
+        Assert.Equal(results[0].Id, results[1].Id);
         var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
         Assert.Equal(1, await db.Notifications.CountAsync());
         await AssertMailAsync(resolution.Requester.Email, "Solicitud SOL-2026-001 aprobada");
@@ -139,7 +139,7 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
         var resolution = Resolution(status);
         var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
         await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() =>
-            bus.InvokeAsync<NotificationResult?>(new QueueTestRequestResolution(resolution)));
+            bus.InvokeAsync<NotificationResult>(new QueueTestRequestResolution(resolution)));
         Assert.Empty(await scope.ServiceProvider.GetRequiredService<NotificationsDbContext>().Notifications.ToListAsync());
         Assert.Empty(await FindMailAsync(resolution.Requester.Email));
     }
@@ -153,13 +153,13 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
         var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
         var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
         await Assert.ThrowsAsync<InvalidOperationException>(() =>
-            bus.InvokeAsync<NotificationResult?>(new QueueTestRequestResolution(resolution, RollBack: true)));
+            bus.InvokeAsync<NotificationResult>(new QueueTestRequestResolution(resolution, RollBack: true)));
         Assert.Empty(await db.Notifications.ToListAsync());
         Assert.Empty(await db.Attempts.ToListAsync());
         Assert.Empty(await db.Set<AuditRecord>().Where(item => item.EntityType == "NOTIFICATION").ToListAsync());
         Assert.Empty(await scope.ServiceProvider.GetRequiredService<SampleDbContext>().Entities.ToListAsync());
         Assert.Empty(await FindMailAsync(resolution.Requester.Email));
-        Assert.NotNull(await bus.InvokeAsync<NotificationResult?>(new QueueTestRequestResolution(resolution)));
+        Assert.NotNull(await bus.InvokeAsync<NotificationResult>(new QueueTestRequestResolution(resolution)));
         await AssertMailAsync(resolution.Requester.Email, "Solicitud SOL-2026-001 aprobada");
     }
 
@@ -174,7 +174,7 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
         await using var scope = app.Services.CreateAsyncScope();
         var resolution = Resolution(status);
         var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
-        var queued = Assert.IsType<NotificationResult>(await bus.InvokeAsync<NotificationResult?>(
+        var queued = Assert.IsType<NotificationResult>(await bus.InvokeAsync<NotificationResult>(
             new QueueTestRequestResolution(resolution)));
         Assert.Equal(NotificationStatus.Suppressed, queued.Status);
         Assert.Empty(await FindMailAsync(resolution.Requester.Email));
@@ -197,7 +197,7 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
         var resolution = Resolution(RequestResolutionStatus.Rejected);
         var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
         var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
-        var queued = Assert.IsType<NotificationResult>(await bus.InvokeAsync<NotificationResult?>(
+        var queued = Assert.IsType<NotificationResult>(await bus.InvokeAsync<NotificationResult>(
             new QueueTestRequestResolution(resolution)));
         await WaitUntilAsync(async () => await ReadStatusAsync(db, queued.Id) == NotificationStatus.PermanentlyFailed);
         Assert.Equal("SMTP_REJECTED", (await db.Attempts.SingleAsync()).Error);
@@ -299,7 +299,7 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
         NotificationStatus status, string reason, string action)
     {
         var settings = Settings();
-        settings["Email:EnabledTypes:ExternalHostInvitation"] = enabled.ToString();
+        settings["Email:EnabledTypes:EmailServiceDegraded"] = enabled.ToString();
         await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: settings);
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
@@ -449,13 +449,13 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
                     new("Sala", ["Fuera de horario autorizado"], null)],
             -6);
 
-    private static NotificationRequest Request(NotificationType type = NotificationType.ExternalHostInvitation, int? offset = null) =>
+    private static NotificationRequest Request(NotificationType type = NotificationType.EmailServiceDegraded, int? offset = null) =>
         new(type, NotificationRecipient.Email(NewAddress()), JsonSerializer.SerializeToElement(new
         {
             name = "Ana", date = Timestamp, activationLink = "https://web.example.test/activate?token=not-for-history"
         }), new NotificationTrigger("operator", "test-event", "notification-test"), offset);
 
-    private static async Task SeedTemplateAsync(NotificationsDbContext db, NotificationType type = NotificationType.ExternalHostInvitation,
+    private static async Task SeedTemplateAsync(NotificationsDbContext db, NotificationType type = NotificationType.EmailServiceDegraded,
         int version = 1)
     {
         db.Templates.Add(new NotificationTemplate(type, version, $"Visita v{version} para {{{{name}}}}",

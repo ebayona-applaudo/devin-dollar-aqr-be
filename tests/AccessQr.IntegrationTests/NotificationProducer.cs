@@ -27,7 +27,7 @@ public sealed record QueueTestRequestResolution(RequestResolution Resolution, bo
 
 public static class QueueTestRequestResolutionHandler
 {
-    public static async Task<NotificationResult?> Handle(QueueTestRequestResolution command, SampleDbContext db,
+    public static async Task<NotificationResult> Handle(QueueTestRequestResolution command, SampleDbContext db,
         NotificationService notifications, IMessageContext messages, CancellationToken cancellationToken)
     {
         db.Entities.Add(new SampleEntity { Id = Guid.CreateVersion7(), Name = command.Resolution.Status.ToString() });

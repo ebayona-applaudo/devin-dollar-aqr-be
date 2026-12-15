@@ -28,14 +28,6 @@ namespace AccessQr.Notifications.Persistence.Migrations
                 type: "uniqueidentifier",
                 nullable: true);
 
-            migrationBuilder.CreateIndex(
-                name: "IX_Notifications_ResolvedRequestId",
-                schema: "notifications",
-                table: "Notifications",
-                column: "ResolvedRequestId",
-                unique: true,
-                filter: "[ResolvedRequestId] IS NOT NULL");
-
             InsertTemplate(migrationBuilder, ApprovedTemplateId, "REQUEST_APPROVED",
                 "Solicitud {{requestNumber}} {{approval}}",
                 """
@@ -96,11 +88,6 @@ namespace AccessQr.Notifications.Persistence.Migrations
         {
             migrationBuilder.DeleteData("Templates", "Id", ApprovedTemplateId, schema: "notifications");
             migrationBuilder.DeleteData("Templates", "Id", RejectedTemplateId, schema: "notifications");
-
-            migrationBuilder.DropIndex(
-                name: "IX_Notifications_ResolvedRequestId",
-                schema: "notifications",
-                table: "Notifications");
 
             migrationBuilder.DropColumn(
                 name: "RequesterUserId",
