@@ -22,9 +22,15 @@
   <data name="USER_RESOLUTION_UNAVAILABLE" xml:space="preserve"><value>Your user could not be resolved. Try again.</value></data>
   <data name="FORBIDDEN" xml:space="preserve"><value>You don’t have permission to perform this action.</value></data>
   <data name="NOT_FOUND" xml:space="preserve"><value>The resource was not found.</value></data>
+  <data name="OPTION_LIST_NOT_FOUND" xml:space="preserve"><value>The option list was not found.</value></data>
   <data name="CONFLICT" xml:space="preserve"><value>The request conflicts with the current state.</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>An unexpected error occurred.</value></data>
   <data name="REQUEST_ERROR" xml:space="preserve"><value>The request could not be processed.</value></data>
+  <data name="VISIT_FORM_NAME_REQUIRED" xml:space="preserve"><value>This field is required</value></data>
+  <data name="VISIT_FORM_NAME_TOO_LONG" xml:space="preserve"><value>The name cannot exceed 100 characters.</value></data>
+  <data name="VISIT_FORM_DUPLICATE_NAME" xml:space="preserve"><value>A field with this name already exists</value></data>
+  <data name="VISIT_FORM_TYPE_REQUIRED" xml:space="preserve"><value>You must select an option</value></data>
+  <data name="VISIT_FORM_CUSTOM_IMMUTABLE" xml:space="preserve"><value>The field type cannot change once created.</value></data>
   <data name="EXPORT_TOO_LARGE" xml:space="preserve"><value>The export exceeds the maximum number of records allowed. Apply more filters and try again.</value></data>
   <data name="EXPORT_TIMEOUT" xml:space="preserve"><value>The export took too long. Apply more filters and try again.</value></data>
 </root>
