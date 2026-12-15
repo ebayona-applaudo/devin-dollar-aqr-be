@@ -9,6 +9,9 @@
   <data name="VISIT_FORM_CONFIGURATION_CONFLICT" xml:space="preserve"><value>La configuración fue modificada por otro usuario. Recarga la página para ver los cambios.</value></data>
   <data name="VISIT_FORM_LOCKED_FIELD" xml:space="preserve"><value>Este campo no puede deshabilitarse</value></data>
   <data name="VISIT_FORM_REQUIRED_DISABLED" xml:space="preserve"><value>Un campo deshabilitado no puede ser requerido.</value></data>
+  <data name="VISIT_FORM_MAX_VISITORS_REQUIRED" xml:space="preserve"><value>Este campo es obligatorio</value></data>
+  <data name="VISIT_FORM_MAX_VISITORS_POSITIVE" xml:space="preserve"><value>Debe ser mayor a 0</value></data>
+  <data name="VISIT_FORM_MAX_VISITORS_INTEGER" xml:space="preserve"><value>Solo se aceptan números enteros positivos</value></data>
   <data name="VISIT_FORM_UNKNOWN_FIELD" xml:space="preserve"><value>La configuración contiene un campo desconocido.</value></data>
   <data name="VISIT_FORM_DUPLICATE_FIELD" xml:space="preserve"><value>Este campo está repetido.</value></data>
   <data name="VISIT_FORM_MISSING_FIELD" xml:space="preserve"><value>Falta este campo predefinido.</value></data>

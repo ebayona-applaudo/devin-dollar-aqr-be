@@ -7,7 +7,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AccessQr.Catalogs.Commands;
 
-public sealed record VisitFormSaveRequest(int? Version, VisitFormFieldUpdate?[]? Fields);
+public sealed record VisitFormSaveRequest(int? Version, VisitFormFieldUpdate?[]? Fields,
+    JsonElement? MaxVisitorsPerRequest);
 public sealed record VisitFormFieldUpdate(string? Key, bool? Enabled, bool? Required);
 public sealed record VisitFormIssue(string Field, string Code);
 public sealed record VisitFormSaveResult(VisitFormResult? Value, IReadOnlyList<VisitFormIssue> Issues,
@@ -25,6 +26,7 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
             .ToDictionary(field => field.Key, StringComparer.Ordinal);
         var updates = new Dictionary<string, VisitFormFieldUpdate>(StringComparer.Ordinal);
         var issues = new List<VisitFormIssue>();
+        var maxVisitors = ValidateMaxVisitors(request.MaxVisitorsPerRequest, issues);
         if (request.Version is null)
             issues.Add(new("version", "INVALID_FIELD"));
         foreach (var update in request.Fields ?? [])
@@ -48,8 +50,8 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
         if (request.Version != configuration.Version)
             return new(null, [], Conflict: true);
 
-        var before = new List<FieldFlags>();
-        var after = new List<FieldFlags>();
+        var before = new List<object>();
+        var after = new List<object>();
         foreach (var (key, update) in updates)
         {
             var field = predefined[key];
@@ -57,13 +59,18 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
             var required = update.Required!.Value;
             if (field.Enabled == enabled && field.Required == required)
                 continue;
-            before.Add(new(key, field.Enabled, field.Required));
-            after.Add(new(key, enabled, required));
+            before.Add(new FieldFlags(key, field.Enabled, field.Required));
+            after.Add(new FieldFlags(key, enabled, required));
             field.SetFlags(enabled, required);
+        }
+        if (maxVisitors != configuration.MaxVisitorsPerRequest)
+        {
+            before.Add(new { configuration.MaxVisitorsPerRequest });
+            after.Add(new { MaxVisitorsPerRequest = maxVisitors });
         }
         if (before.Count > 0)
         {
-            configuration.RecordUpdate(clock.UtcNow, actor);
+            configuration.RecordUpdate(clock.UtcNow, actor, maxVisitors);
             audit.Append(db, new AuditChange(actor.ToString(), "VISIT_FORM_CONFIGURATION_UPDATED",
                 nameof(Domain.VisitFormConfiguration), configuration.Id.ToString(),
                 JsonSerializer.Serialize(before, JsonSerializerOptions.Web),
@@ -79,6 +86,20 @@ public sealed class SaveVisitFormConfiguration(CatalogsDbContext db, IUtcClock c
         }
 
         return new(VisitFormResult.From(configuration), []);
+    }
+
+    private static int ValidateMaxVisitors(JsonElement? value, List<VisitFormIssue> issues)
+    {
+        const string field = "maxVisitorsPerRequest";
+        if (value is null)
+            issues.Add(new(field, "VISIT_FORM_MAX_VISITORS_REQUIRED"));
+        else if (value.Value.ValueKind != JsonValueKind.Number || !value.Value.TryGetInt32(out var count))
+            issues.Add(new(field, "VISIT_FORM_MAX_VISITORS_INTEGER"));
+        else if (count <= 0)
+            issues.Add(new(field, "VISIT_FORM_MAX_VISITORS_POSITIVE"));
+        else
+            return count;
+        return 0;
     }
 
     private sealed record FieldFlags(string Key, bool Enabled, bool Required);
