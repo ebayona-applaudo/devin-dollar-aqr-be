@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using AccessQr.Notifications.Domain;
@@ -9,6 +11,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Options;
+using MimeKit;
 using Wolverine;
 
 namespace AccessQr.Notifications;
@@ -17,8 +20,13 @@ public sealed class NotificationService(NotificationsContextFactory contexts, No
     NotificationDelivery delivery)
 {
     public Task<IReadOnlyList<NotificationResult>> EnqueueAsync(ModuleDbContext producer, IMessageContext messages,
-        NotificationRequest request, CancellationToken cancellationToken = default) =>
-        EnqueueAsync(producer, messages, request, null, null, cancellationToken);
+        NotificationRequest request, CancellationToken cancellationToken = default)
+    {
+        if (request.Type is NotificationType.PASSWORD_RESET or NotificationType.PASSWORD_CHANGED)
+            throw new ArgumentException("Use the typed password email queue methods.", nameof(request));
+
+        return EnqueueCoreAsync(producer, messages, request, cancellationToken);
+    }
 
     public async Task<NotificationResult> EnqueueRequestResolvedAsync(ModuleDbContext producer, IMessageContext messages,
         RequestResolution resolution, NotificationTrigger trigger, CancellationToken cancellationToken = default)
@@ -56,17 +64,77 @@ public sealed class NotificationService(NotificationsContextFactory contexts, No
             trigger with { Event = resolution.RequestNumber }, resolution.OffsetHours,
             $"request-resolved:{resolution.RequestId:D}");
 
-        var queued = await EnqueueAsync(producer, messages, request, resolution.RequestId,
-            resolution.Requester.UserId, cancellationToken);
+        var queued = await EnqueueCoreAsync(producer, messages, request, cancellationToken,
+            resolution.RequestId, resolution.Requester.UserId);
         return queued.Single();
     }
 
-    private async Task<IReadOnlyList<NotificationResult>> EnqueueAsync(ModuleDbContext producer, IMessageContext messages,
-        NotificationRequest request, Guid? resolvedRequestId, Guid? requesterUserId, CancellationToken cancellationToken)
+    private async Task<IReadOnlyList<NotificationResult>> EnqueueCoreAsync(ModuleDbContext producer, IMessageContext messages,
+        NotificationRequest request, CancellationToken cancellationToken, Guid? resolvedRequestId = null,
+        Guid? requesterUserId = null)
     {
         // The calling Wolverine handler owns the producer transaction and enrolled message context.
         await using var db = await JoinAsync(producer, cancellationToken);
         return await queue.EnqueueAsync(db, producer, messages, request, cancellationToken, resolvedRequestId, requesterUserId);
+    }
+
+    public Task<PasswordEmailQueueResult> EnqueuePasswordResetAsync(ModuleDbContext producer, IMessageContext messages,
+        PasswordEmailRecipient recipient, string resetLink, DateTimeOffset expiresAtUtc, NotificationTrigger trigger,
+        int offsetHours, CancellationToken cancellationToken = default)
+    {
+        if (!TryGetExternalAddress(recipient.Email, out var address))
+            return Task.FromResult(new PasswordEmailQueueResult(false, null));
+        if (!Uri.TryCreate(resetLink, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http"))
+            throw new ArgumentException("A password reset link must be an absolute HTTP(S) URL.", nameof(resetLink));
+
+        var request = new NotificationRequest(NotificationType.PASSWORD_RESET, NotificationRecipient.Email(address),
+            JsonSerializer.SerializeToElement(new
+            {
+                firstName = recipient.FirstName, lastName = recipient.LastName,
+                resetLink, expiresAt = expiresAtUtc.ToUniversalTime()
+            }), trigger, offsetHours);
+        var linkHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(resetLink)));
+        return EnqueuePasswordEmailAsync(producer, messages, request, $"{recipient.UserId:N}:{linkHash}", cancellationToken);
+    }
+
+    public Task<PasswordEmailQueueResult> EnqueuePasswordChangedAsync(ModuleDbContext producer, IMessageContext messages,
+        PasswordEmailRecipient recipient, DateTimeOffset changedAtUtc, NotificationTrigger trigger,
+        int? offsetHours = null, CancellationToken cancellationToken = default)
+    {
+        if (!TryGetExternalAddress(recipient.Email, out var address))
+            return Task.FromResult(new PasswordEmailQueueResult(false, null));
+
+        var request = new NotificationRequest(NotificationType.PASSWORD_CHANGED, NotificationRecipient.Email(address),
+            JsonSerializer.SerializeToElement(new
+            {
+                firstName = recipient.FirstName, lastName = recipient.LastName,
+                email = address, changedAt = changedAtUtc.ToUniversalTime()
+            }), trigger, offsetHours);
+        return EnqueuePasswordEmailAsync(producer, messages, request,
+            FormattableString.Invariant($"{recipient.UserId:N}:{changedAtUtc.UtcTicks}"), cancellationToken);
+    }
+
+    private async Task<PasswordEmailQueueResult> EnqueuePasswordEmailAsync(ModuleDbContext producer, IMessageContext messages,
+        NotificationRequest request, string key, CancellationToken cancellationToken)
+    {
+        var results = await EnqueueCoreAsync(producer, messages,
+            request with { IdempotencyKey = $"{NotificationTypeCode.For(request.Type)}:{key}" }, cancellationToken);
+        return new PasswordEmailQueueResult(true, results.Single());
+    }
+
+    private static bool TryGetExternalAddress(string email, out string address)
+    {
+        address = "";
+        if (!MailboxAddress.TryParse(email, out var mailbox) || string.IsNullOrEmpty(mailbox.Domain))
+            return false;
+
+        var domain = mailbox.Domain.TrimEnd('.');
+        if (domain.Equals("dollarcity.com", StringComparison.OrdinalIgnoreCase) ||
+            domain.Equals("camco.com.sv", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        address = mailbox.Address;
+        return true;
     }
 
     public async Task<bool> CancelAsync(ModuleDbContext producer, Guid id, CancellationToken cancellationToken = default)
