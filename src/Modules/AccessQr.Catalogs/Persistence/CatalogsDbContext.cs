@@ -11,10 +11,15 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
 
     public DbSet<VisitFormConfiguration> VisitFormConfigurations => Set<VisitFormConfiguration>();
     public DbSet<HikCentralProfile> HikCentralProfiles => Set<HikCentralProfile>();
+    public DbSet<ProfileApprover> ProfileApprovers => Set<ProfileApprover>();
+    internal DbSet<ApproverAccount> ApproverAccounts => Set<ApproverAccount>();
     public DbSet<HikCentralExemptProfileName> HikCentralExemptProfileNames => Set<HikCentralExemptProfileName>();
     public DbSet<HikCentralProfileSyncRun> HikCentralProfileSyncRuns => Set<HikCentralProfileSyncRun>();
     public DbSet<Building> Buildings => Set<Building>();
     public DbSet<RejectionReason> RejectionReasons => Set<RejectionReason>();
+
+    internal Task ClearProfileApproversAsync(Guid profileId, CancellationToken cancellationToken) =>
+        ProfileApprovers.Where(row => row.ProfileId == profileId).ExecuteDeleteAsync(cancellationToken);
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -51,6 +56,13 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
             state => state == HikCentralProfileSyncState.Active ? "ACTIVE" : "DELETED_IN_HIKCENTRAL",
             state => state == "ACTIVE" ? HikCentralProfileSyncState.Active : HikCentralProfileSyncState.DeletedInHikCentral);
         profile.HasIndex(row => new { row.SyncState, row.Name });
+
+        modelBuilder.Entity<ApproverAccount>().ToTable("Users", "identity_access", table => table.ExcludeFromMigrations());
+        var approver = modelBuilder.Entity<ProfileApprover>();
+        approver.Property(row => row.Role).HasConversion<string>().HasMaxLength(6);
+        approver.HasIndex(row => new { row.ProfileId, row.Role }).IsUnique();
+        approver.HasOne<HikCentralProfile>().WithMany().HasForeignKey(row => row.ProfileId);
+        approver.HasIndex(row => row.UserId);
 
         var exemptName = modelBuilder.Entity<HikCentralExemptProfileName>();
         exemptName.Property(row => row.Name).HasMaxLength(32).UseCollation("Latin1_General_100_CI_AS");

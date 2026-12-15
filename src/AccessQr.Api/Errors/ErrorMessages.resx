@@ -48,4 +48,12 @@
   <data name="PASSWORD_REUSED" xml:space="preserve"><value>La nueva contraseña no puede ser igual a una contraseña utilizada anteriormente. Ingresa una diferente.</value></data>
   <data name="PASSWORD_BANNED_WORD" xml:space="preserve"><value>La contraseña contiene una palabra no permitida. Por favor, elige una contraseña diferente.</value></data>
   <data name="PASSWORD_POLICY" xml:space="preserve"><value>La contraseña no cumple con los requisitos de seguridad. Verifica los criterios marcados arriba</value></data>
+  <data name="QUERY_TOO_SHORT" xml:space="preserve"><value>Escribe al menos 2 caracteres para buscar.</value></data>
+  <data name="PROFILE_NOT_FOUND" xml:space="preserve"><value>No se encontró el perfil de HikCentral.</value></data>
+  <data name="MAIN_APPROVER_REQUIRED" xml:space="preserve"><value>Debe asignar un aprobador titular.</value></data>
+  <data name="DOMAIN_NOT_ALLOWED" xml:space="preserve"><value>Dominio no permitido. Usa @dollarcity.com o @camco.com.sv</value></data>
+  <data name="MAIN_AND_BACKUP_ARE_IDENTICAL" xml:space="preserve"><value>El aprobador titular y el suplente no pueden ser la misma persona. Selecciona un usuario diferente.</value></data>
+  <data name="USER_NOT_FOUND_IN_AD" xml:space="preserve"><value>Usuario no existe en Active Directory</value></data>
+  <data name="USER_INACTIVE_IN_AD" xml:space="preserve"><value>Este usuario está inactivo en Active Directory</value></data>
+  <data name="DIRECTORY_UNAVAILABLE" xml:space="preserve"><value>Servicio de búsqueda no disponible. Intenta de nuevo.</value></data>
 </root>

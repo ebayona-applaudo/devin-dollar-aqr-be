@@ -24,6 +24,32 @@ namespace AccessQr.Catalogs.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("AccessQr.Catalogs.Domain.ApproverAccount", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Email")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("GivenName")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.Property<string>("Surname")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(max)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Users", "identity_access", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
             modelBuilder.Entity("AccessQr.Catalogs.Domain.Building", b =>
                 {
                     b.Property<Guid>("Id")
@@ -105,6 +131,9 @@ namespace AccessQr.Catalogs.Persistence.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("ApproversUpdatedAt")
                         .HasColumnType("datetimeoffset");
 
                     b.Property<bool>("CreatedBySync")
@@ -220,6 +249,35 @@ namespace AccessQr.Catalogs.Persistence.Migrations
                     b.HasIndex("Result", "EndedAt");
 
                     b.ToTable("HikCentralProfileSyncRuns", "catalogs");
+                });
+
+            modelBuilder.Entity("AccessQr.Catalogs.Domain.ProfileApprover", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset>("AssignedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid>("ProfileId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(6)
+                        .HasColumnType("nvarchar(6)");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("ProfileId", "Role")
+                        .IsUnique();
+
+                    b.ToTable("ProfileApprovers", "catalogs");
                 });
 
             modelBuilder.Entity("AccessQr.Catalogs.Domain.RejectionReason", b =>
@@ -476,6 +534,16 @@ namespace AccessQr.Catalogs.Persistence.Migrations
                         {
                             t.ExcludeFromMigrations();
                         });
+                });
+
+            modelBuilder.Entity("AccessQr.Catalogs.Domain.ProfileApprover", b =>
+                {
+                    b.HasOne("AccessQr.Catalogs.Domain.HikCentralProfile", null)
+                        .WithMany()
+                        .HasForeignKey("ProfileId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
                 });
 
             modelBuilder.Entity("AccessQr.Catalogs.Domain.VisitFormField", b =>

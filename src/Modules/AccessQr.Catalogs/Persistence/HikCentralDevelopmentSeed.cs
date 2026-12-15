@@ -33,6 +33,24 @@ public static class HikCentralDevelopmentSeed
                     profile.HikCentralId, profile.Name, profile.Description, profile.SchedulesText, profile.ElementCount
                 }, JsonSerializerOptions.Web), null, "hikcentral-development-seed"));
         }
+        var seedAssignments = new[]
+        {
+            (Profile: profiles[2], Role: ApproverRole.Main, Email: "approver.main@dollarcity.com"),
+            (Profile: profiles[2], Role: ApproverRole.Backup, Email: "approver.backup@dollarcity.com"),
+            (Profile: profiles[3], Role: ApproverRole.Backup, Email: "ad.disabled@dollarcity.com")
+        };
+        var emails = seedAssignments.Select(row => row.Email).ToArray();
+        var accounts = await db.ApproverAccounts.Where(row => emails.Contains(row.Email))
+            .ToDictionaryAsync(row => row.Email, row => row.Id, StringComparer.OrdinalIgnoreCase, cancellationToken);
+        foreach (var assignment in seedAssignments)
+            if (accounts.TryGetValue(assignment.Email, out var userId))
+            {
+                assignment.Profile.ApproversUpdatedAt = now;
+                db.ProfileApprovers.Add(new ProfileApprover
+                {
+                    ProfileId = assignment.Profile.Id, UserId = userId, Role = assignment.Role, AssignedAt = now
+                });
+            }
         await db.SaveChangesAsync(cancellationToken);
 
         HikCentralProfile Profile(string id, string name, string schedule, string scheduleIndex,
