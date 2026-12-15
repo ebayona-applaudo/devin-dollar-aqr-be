@@ -24,6 +24,17 @@ namespace AccessQr.Notifications.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("AccessQr.Notifications.Domain.AdminAlertClaim", b =>
+                {
+                    b.Property<string>("Key")
+                        .HasMaxLength(160)
+                        .HasColumnType("nvarchar(160)");
+
+                    b.HasKey("Key");
+
+                    b.ToTable("AdminAlertClaims", "notifications");
+                });
+
             modelBuilder.Entity("AccessQr.Notifications.Domain.EmailOutage", b =>
                 {
                     b.Property<Guid>("Id")
@@ -60,6 +71,9 @@ namespace AccessQr.Notifications.Persistence.Migrations
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<Guid?>("DirectoryPersonId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<string>("IdempotencyKey")
                         .HasMaxLength(128)
@@ -120,6 +134,8 @@ namespace AccessQr.Notifications.Persistence.Migrations
                         .HasFilter("[IdempotencyKey] IS NOT NULL");
 
                     b.HasIndex("TemplateId");
+
+                    b.HasIndex("DirectoryPersonId", "Status");
 
                     b.ToTable("Notifications", "notifications");
                 });

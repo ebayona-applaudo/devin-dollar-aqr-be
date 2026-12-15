@@ -8,7 +8,8 @@ public sealed class Notification : Entity
 
     internal Notification(NotificationType type, Guid? templateId, string? recipient,
         string? protectedData, int offsetHours, NotificationTrigger trigger, DateTimeOffset createdAt,
-        NotificationStatus status, string? reason, string? idempotencyKey, Guid? resolvedRequestId, Guid? requesterUserId)
+        NotificationStatus status, string? reason, string? idempotencyKey, Guid? resolvedRequestId, Guid? requesterUserId,
+        Guid? directoryPersonId)
     {
         Type = type;
         TemplateId = templateId;
@@ -25,6 +26,7 @@ public sealed class Notification : Entity
         IdempotencyKey = idempotencyKey;
         ResolvedRequestId = resolvedRequestId;
         RequesterUserId = requesterUserId;
+        DirectoryPersonId = directoryPersonId;
     }
 
     public NotificationType Type { get; private set; }
@@ -45,6 +47,7 @@ public sealed class Notification : Entity
     public string? IdempotencyKey { get; private set; }
     public Guid? ResolvedRequestId { get; private set; }
     public Guid? RequesterUserId { get; private set; }
+    internal Guid? DirectoryPersonId { get; private set; }
 
     internal void Finish(NotificationStatus status, string? reason)
     {
