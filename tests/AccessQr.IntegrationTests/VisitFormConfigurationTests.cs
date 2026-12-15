@@ -35,6 +35,7 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
 
         var form = await new GetVisitFormConfiguration(db).HandleAsync(CancellationToken.None);
         Assert.Equal(1, form.Version);
+        Assert.Equal(10, form.MaxVisitorsPerRequest);
         Assert.Equal(15, form.Sections.Sum(section => section.Fields.Length));
     }
 
@@ -45,6 +46,7 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
         using var admin = await ClientAsync(app, Admin);
         var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
         Assert.Equal(1, seed.Version);
+        Assert.Equal(10, seed.MaxVisitorsPerRequest);
         Assert.Equal(TimeSpan.Zero, seed.UpdatedAt.Offset);
         Assert.Equal(new[] { "BASIC", "VISIT_DETAILS" }, seed.Sections.Select(section => section.Section));
         Assert.Equal(new[] { "firstName", "lastName", "documentType", "documentNumber", "mobilePhone", "email",
@@ -124,12 +126,73 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
 
         async Task InvalidAsync(VisitFormFieldUpdate?[] changes, string field, string? message = null)
         {
-            using var response = await admin.PutAsJsonAsync(Route, new VisitFormSaveRequest(seed.Version + 1, changes));
+            using var response = await admin.PutAsJsonAsync(Route, Request(seed) with
+            {
+                Version = seed.Version + 1,
+                Fields = changes
+            });
             var error = await ErrorAsync(response, HttpStatusCode.BadRequest, "VALIDATION_ERROR");
             Assert.Equal(field, error.Field);
             if (message is not null)
                 Assert.Equal(message, Assert.Single(error.Fields).Message);
         }
+    }
+
+    [Fact]
+    public async Task Saves_limits_above_ten_and_audits_old_and_new_values()
+    {
+        await using var app = await StartAsync();
+        using var admin = await ClientAsync(app, Admin);
+        var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+
+        using var change = await admin.PutAsJsonAsync(Route, Request(seed, maxVisitors: 25));
+        var saved = await ReadAsync(change);
+        Assert.Equal(25, saved.MaxVisitorsPerRequest);
+        Assert.Equal(seed.Version + 1, saved.Version);
+        var audit = Assert.Single(await AuditsAsync(app, Updated));
+        using var before = JsonDocument.Parse(audit.BeforeJson!);
+        using var after = JsonDocument.Parse(audit.AfterJson!);
+        Assert.Equal(10, Assert.Single(before.RootElement.EnumerateArray()).GetProperty("maxVisitorsPerRequest").GetInt32());
+        Assert.Equal(25, Assert.Single(after.RootElement.EnumerateArray()).GetProperty("maxVisitorsPerRequest").GetInt32());
+
+        using var secondChange = await admin.PutAsJsonAsync(Route, Request(saved, maxVisitors: 50));
+        Assert.Equal(50, (await ReadAsync(secondChange)).MaxVisitorsPerRequest);
+        var reread = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Equal(50, reread.MaxVisitorsPerRequest);
+    }
+
+    [Fact]
+    public async Task Rejects_invalid_limits_before_version_without_saving()
+    {
+        await using var app = await StartAsync();
+        using var admin = await ClientAsync(app, Admin);
+        var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        var fields = JsonSerializer.Serialize(Request(seed).Fields, JsonSerializerOptions.Web);
+        foreach (var (value, message) in new (string?, string)[]
+                 {
+                     (null, "Este campo es obligatorio"),
+                     ("null", "Este campo es obligatorio"),
+                     ("0", "Debe ser mayor a 0"),
+                     ("-1", "Debe ser mayor a 0"),
+                     ("2.5", "Solo se aceptan números enteros positivos"),
+                     ("\"diez\"", "Solo se aceptan números enteros positivos"),
+                     ("3000000000", "Solo se aceptan números enteros positivos")
+                 })
+        {
+            var limit = value is null ? "" : $",\"maxVisitorsPerRequest\":{value}";
+            var json = $"{{\"version\":{seed.Version + 1},\"fields\":{fields}{limit}}}";
+            using var response = await admin.PutAsync(Route, new StringContent(json, Encoding.UTF8, "application/json"));
+            var error = await ErrorAsync(response, HttpStatusCode.BadRequest, "VALIDATION_ERROR");
+            Assert.Equal("maxVisitorsPerRequest", error.Field);
+            var issue = Assert.Single(error.Fields);
+            Assert.Equal("maxVisitorsPerRequest", issue.Field);
+            Assert.Equal(message, issue.Message);
+        }
+
+        var reread = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Equal(seed.Version, reread.Version);
+        Assert.Equal(10, reread.MaxVisitorsPerRequest);
+        Assert.Empty(await AuditsAsync(app, Updated));
     }
 
     [Fact]
@@ -166,9 +229,10 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
         return client;
     }
 
-    private static VisitFormSaveRequest Request(VisitFormResult result, string? disable = null) =>
+    private static VisitFormSaveRequest Request(VisitFormResult result, string? disable = null, int? maxVisitors = null) =>
         new(result.Version, result.Sections.SelectMany(section => section.Fields).Select(field =>
-            new VisitFormFieldUpdate(field.Key, field.Key != disable && field.Enabled, field.Required)).ToArray());
+            new VisitFormFieldUpdate(field.Key, field.Key != disable && field.Enabled, field.Required)).ToArray(),
+            JsonSerializer.SerializeToElement(maxVisitors ?? result.MaxVisitorsPerRequest));
 
     private static VisitFormFieldResult Field(VisitFormResult result, string key) =>
         result.Sections.SelectMany(section => section.Fields).Single(field => field.Key == key);
