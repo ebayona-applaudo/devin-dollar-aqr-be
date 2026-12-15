@@ -1,4 +1,5 @@
 using System.Globalization;
+using AccessQr.SharedKernel.Options;
 using FluentValidation;
 using FluentValidation.Results;
 
@@ -65,6 +66,16 @@ public sealed class ListParameters(IEnumerable<KeyValuePair<string, string[]>> v
                    option.Equals(value, StringComparison.OrdinalIgnoreCase))
                ?? throw Invalid(field, $"{field} must be one of: {string.Join(", ", allowed)}."))
             .Distinct(StringComparer.Ordinal).ToArray();
+    }
+
+    public async Task<string[]> FixedValuesAsync(string field, IOptionListRegistry registry, string optionListKey,
+        CancellationToken cancellationToken = default)
+    {
+        if (!_values.ContainsKey(field))
+            return [];
+        var options = await registry.GetAsync(optionListKey, cancellationToken: cancellationToken)
+            ?? throw new InvalidOperationException($"Option list '{optionListKey}' is not registered.");
+        return FixedValues(field, options.Select(option => option.Value).ToArray());
     }
 
     public string? FixedValue(string field, params string[] allowed)

@@ -35,6 +35,7 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
 
         var form = await new GetVisitFormConfiguration(db).HandleAsync(CancellationToken.None);
         Assert.Equal(1, form.Version);
+        Assert.Equal(10, form.MaxVisitorsPerRequest);
         Assert.Equal(15, form.Sections.Sum(section => section.Fields.Length));
     }
 
@@ -45,6 +46,7 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
         using var admin = await ClientAsync(app, Admin);
         var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
         Assert.Equal(1, seed.Version);
+        Assert.Equal(10, seed.MaxVisitorsPerRequest);
         Assert.Equal(TimeSpan.Zero, seed.UpdatedAt.Offset);
         Assert.Equal(new[] { "BASIC", "VISIT_DETAILS" }, seed.Sections.Select(section => section.Section));
         Assert.Equal(new[] { "firstName", "lastName", "documentType", "documentNumber", "mobilePhone", "email",
@@ -124,12 +126,73 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
 
         async Task InvalidAsync(VisitFormFieldUpdate?[] changes, string field, string? message = null)
         {
-            using var response = await admin.PutAsJsonAsync(Route, new VisitFormSaveRequest(seed.Version + 1, changes));
+            using var response = await admin.PutAsJsonAsync(Route, Request(seed) with
+            {
+                Version = seed.Version + 1,
+                Fields = changes
+            });
             var error = await ErrorAsync(response, HttpStatusCode.BadRequest, "VALIDATION_ERROR");
             Assert.Equal(field, error.Field);
             if (message is not null)
                 Assert.Equal(message, Assert.Single(error.Fields).Message);
         }
+    }
+
+    [Fact]
+    public async Task Saves_limits_above_ten_and_audits_old_and_new_values()
+    {
+        await using var app = await StartAsync();
+        using var admin = await ClientAsync(app, Admin);
+        var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+
+        using var change = await admin.PutAsJsonAsync(Route, Request(seed, maxVisitors: 25));
+        var saved = await ReadAsync(change);
+        Assert.Equal(25, saved.MaxVisitorsPerRequest);
+        Assert.Equal(seed.Version + 1, saved.Version);
+        var audit = Assert.Single(await AuditsAsync(app, Updated));
+        using var before = JsonDocument.Parse(audit.BeforeJson!);
+        using var after = JsonDocument.Parse(audit.AfterJson!);
+        Assert.Equal(10, Assert.Single(before.RootElement.EnumerateArray()).GetProperty("maxVisitorsPerRequest").GetInt32());
+        Assert.Equal(25, Assert.Single(after.RootElement.EnumerateArray()).GetProperty("maxVisitorsPerRequest").GetInt32());
+
+        using var secondChange = await admin.PutAsJsonAsync(Route, Request(saved, maxVisitors: 50));
+        Assert.Equal(50, (await ReadAsync(secondChange)).MaxVisitorsPerRequest);
+        var reread = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Equal(50, reread.MaxVisitorsPerRequest);
+    }
+
+    [Fact]
+    public async Task Rejects_invalid_limits_before_version_without_saving()
+    {
+        await using var app = await StartAsync();
+        using var admin = await ClientAsync(app, Admin);
+        var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        var fields = JsonSerializer.Serialize(Request(seed).Fields, JsonSerializerOptions.Web);
+        foreach (var (value, message) in new (string?, string)[]
+                 {
+                     (null, "Este campo es obligatorio"),
+                     ("null", "Este campo es obligatorio"),
+                     ("0", "Debe ser mayor a 0"),
+                     ("-1", "Debe ser mayor a 0"),
+                     ("2.5", "Solo se aceptan números enteros positivos"),
+                     ("\"diez\"", "Solo se aceptan números enteros positivos"),
+                     ("3000000000", "Solo se aceptan números enteros positivos")
+                 })
+        {
+            var limit = value is null ? "" : $",\"maxVisitorsPerRequest\":{value}";
+            var json = $"{{\"version\":{seed.Version + 1},\"fields\":{fields}{limit}}}";
+            using var response = await admin.PutAsync(Route, new StringContent(json, Encoding.UTF8, "application/json"));
+            var error = await ErrorAsync(response, HttpStatusCode.BadRequest, "VALIDATION_ERROR");
+            Assert.Equal("maxVisitorsPerRequest", error.Field);
+            var issue = Assert.Single(error.Fields);
+            Assert.Equal("maxVisitorsPerRequest", issue.Field);
+            Assert.Equal(message, issue.Message);
+        }
+
+        var reread = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Equal(seed.Version, reread.Version);
+        Assert.Equal(10, reread.MaxVisitorsPerRequest);
+        Assert.Empty(await AuditsAsync(app, Updated));
     }
 
     [Fact]
@@ -154,6 +217,141 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
         Assert.Single(await AuditsAsync(app, Updated));
     }
 
+    [Fact]
+    public async Task Adds_orders_renames_and_soft_deletes_custom_fields_with_one_audit_per_save()
+    {
+        await using var app = await StartAsync();
+        using var admin = await ClientAsync(app, Admin);
+        var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+
+        var first = await SaveAsync(seed, Custom("Número de empleado", "NUMBER"),
+            Custom("Placa", "TEXT", "VISIT_DETAILS"));
+        var employee = first.Sections[0].Fields[8];
+        Assert.Equal("Número de empleado", employee.Name);
+        Assert.Equal("NUMBER", employee.Type);
+        Assert.Equal(7, employee.Id.Version);
+        Assert.Null(employee.Key);
+        Assert.False(employee.Predefined || employee.Locked || employee.Required);
+        Assert.True(employee.Enabled);
+        var plate = first.Sections[1].Fields[7];
+
+        var second = await SaveAsync(first, Keep(employee, "BASIC"), Keep(plate, "VISIT_DETAILS"),
+            Custom("Fecha de llegada", "DATE", "VISIT_DETAILS"));
+        var reread = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Equal(second.Version, reread.Version);
+        Assert.Equal(new[] { "Placa", "Fecha de llegada" }, reread.Sections[1].Fields.Skip(7).Select(f => f.Name));
+        var date = reread.Sections[1].Fields[8];
+
+        using var combinedSave = await admin.PutAsJsonAsync(Route, Request(reread, maxVisitors: 12) with
+        {
+            CustomFields = [Keep(employee, "BASIC") with { Name = "Código", Required = true },
+                Keep(date, "VISIT_DETAILS"), Custom("Otro", "TEXT")]
+        });
+        var third = await ReadAsync(combinedSave);
+        Assert.Equal(12, third.MaxVisitorsPerRequest);
+        reread = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Equal(12, reread.MaxVisitorsPerRequest);
+        Assert.DoesNotContain(reread.Sections.SelectMany(section => section.Fields), f => f.Id == plate.Id);
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        var configuration = await db.VisitFormConfigurations.Include(c => c.Fields).SingleAsync();
+        var deleted = Assert.Single(configuration.Fields, f => f.Id == plate.Id);
+        Assert.Equal("Placa", deleted.Name);
+        Assert.Equal(TimeSpan.Zero, deleted.CreatedAt?.Offset);
+        Assert.Equal(TimeSpan.Zero, deleted.DeletedAt?.Offset);
+        Assert.True(deleted.DeletedAt >= deleted.CreatedAt);
+
+        var audits = (await AuditsAsync(app, Updated)).OrderBy(audit => audit.OccurredAtUtc).ToArray();
+        Assert.Equal(3, audits.Length);
+        using var before = JsonDocument.Parse(audits[2].BeforeJson!);
+        using var after = JsonDocument.Parse(audits[2].AfterJson!);
+        Assert.Collection(before.RootElement.EnumerateArray(),
+            field => AssertSnapshot(field, "Número de empleado", "BASIC", "NUMBER", false),
+            field => AssertSnapshot(field, "Placa", "VISIT_DETAILS", "TEXT", false),
+            limit => Assert.Equal(10, limit.GetProperty("maxVisitorsPerRequest").GetInt32()));
+        Assert.Collection(after.RootElement.EnumerateArray(),
+            field => AssertSnapshot(field, "Código", "BASIC", "NUMBER", true),
+            field => AssertSnapshot(field, "Otro", "BASIC", "TEXT", false),
+            limit => Assert.Equal(12, limit.GetProperty("maxVisitorsPerRequest").GetInt32()));
+
+        var readded = await SaveAsync(third, [.. CopyCustom(third), Custom("Placa", "TEXT")]);
+        Assert.NotEqual(plate.Id, readded.Sections[0].Fields[^1].Id);
+
+        async Task<VisitFormResult> SaveAsync(VisitFormResult state, params VisitFormCustomFieldUpdate[] fields)
+        {
+            using var response = await admin.PutAsJsonAsync(Route, Request(state) with { CustomFields = fields });
+            return await ReadAsync(response);
+        }
+    }
+
+    [Fact]
+    public async Task Validates_custom_fields_before_version_and_does_not_persist_invalid_changes()
+    {
+        await using var app = await StartAsync();
+        using var admin = await ClientAsync(app, Admin);
+        var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+
+        await InvalidAsync(seed, "customFields[0].name", "Ya existe un campo con este nombre",
+            Custom(" nombres ", "TEXT"));
+        await InvalidAsync(seed, "customFields[1].name", "Ya existe un campo con este nombre",
+            Custom("Placa", "TEXT"), Custom("PLACA", "NUMBER", "VISIT_DETAILS"));
+        await InvalidAsync(seed, "customFields[0].name", "Este campo es obligatorio", Custom("  ", "DATE"));
+        await InvalidAsync(seed, "customFields[0].type", "Debes seleccionar una opción", Custom("Fecha", null));
+        await InvalidAsync(seed, "customFields[0].type", null, Custom("Fecha", "BOOLEAN"));
+        await InvalidAsync(seed, "customFields[0].name", null, Custom(new string('a', 101), "TEXT"));
+        await InvalidAsync(seed, "customFields[0].required", null,
+            Custom("Fecha", "DATE") with { Enabled = false, Required = true });
+        await InvalidAsync(seed, "customFields[0].id", null, Custom("Fecha", "DATE") with { Id = Guid.NewGuid() });
+        await InvalidAsync(seed, "customFields[0].section", null, Custom("Fecha", "DATE", "REJECTION"));
+        Assert.Empty(await AuditsAsync(app, Updated));
+
+        using var response = await admin.PutAsJsonAsync(Route, Request(seed) with { CustomFields = [Custom("Fecha", "DATE")] });
+        var saved = await ReadAsync(response);
+        var date = saved.Sections[0].Fields[^1];
+        await InvalidAsync(saved, "customFields[0].type", "El tipo de campo no puede cambiar una vez creado.",
+            Keep(date, "BASIC") with { Type = "TEXT" });
+        await InvalidAsync(saved, "customFields[0].section", "El tipo de campo no puede cambiar una vez creado.",
+            Keep(date, "VISIT_DETAILS"));
+
+        var reread = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
+        Assert.Equal(saved.Version, reread.Version);
+        Assert.Equal(date, Assert.Single(reread.Sections.SelectMany(section => section.Fields), f => !f.Predefined));
+        Assert.Single(await AuditsAsync(app, Updated));
+
+        async Task InvalidAsync(VisitFormResult state, string field, string? message,
+            params VisitFormCustomFieldUpdate[] updates)
+        {
+            using var invalid = await admin.PutAsJsonAsync(Route, Request(state) with
+            {
+                Version = state.Version + 1,
+                CustomFields = updates
+            });
+            var issue = Assert.Single((await ErrorAsync(invalid, HttpStatusCode.BadRequest, "VALIDATION_ERROR")).Fields);
+            Assert.Equal(field, issue.Field);
+            if (message is not null)
+                Assert.Equal(message, issue.Message);
+        }
+    }
+
+    private static VisitFormCustomFieldUpdate Custom(string name, string? type, string section = "BASIC") =>
+        new(null, section, name, type, true, false);
+
+    private static VisitFormCustomFieldUpdate Keep(VisitFormFieldResult field, string section) =>
+        new(field.Id, section, field.Name, field.Type, field.Enabled, field.Required);
+
+    private static IEnumerable<VisitFormCustomFieldUpdate> CopyCustom(VisitFormResult form) =>
+        form.Sections.SelectMany(section => section.Fields.Where(field => !field.Predefined)
+            .Select(field => Keep(field, section.Section)));
+
+    private static void AssertSnapshot(JsonElement field, string name, string section, string type, bool required)
+    {
+        Assert.Equal(name, field.GetProperty("name").GetString());
+        Assert.Equal(section, field.GetProperty("section").GetString());
+        Assert.Equal(type, field.GetProperty("type").GetString());
+        Assert.True(field.GetProperty("enabled").GetBoolean());
+        Assert.Equal(required, field.GetProperty("required").GetBoolean());
+    }
+
     private Task<WebApplication> StartAsync() => BackendHost.StartAsync(fixtures.NewDatabase(),
         settings: new Dictionary<string, string?> { ["Auth:Authority"] = fixtures.Keycloak.Authority },
         useTestServer: false);
@@ -166,9 +364,10 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
         return client;
     }
 
-    private static VisitFormSaveRequest Request(VisitFormResult result, string? disable = null) =>
-        new(result.Version, result.Sections.SelectMany(section => section.Fields).Select(field =>
-            new VisitFormFieldUpdate(field.Key, field.Key != disable && field.Enabled, field.Required)).ToArray());
+    private static VisitFormSaveRequest Request(VisitFormResult result, string? disable = null, int? maxVisitors = null) =>
+        new(result.Version, result.Sections.SelectMany(section => section.Fields).Where(field => field.Predefined).Select(field =>
+            new VisitFormFieldUpdate(field.Key, field.Key != disable && field.Enabled, field.Required)).ToArray(),
+            JsonSerializer.SerializeToElement(maxVisitors ?? result.MaxVisitorsPerRequest));
 
     private static VisitFormFieldResult Field(VisitFormResult result, string key) =>
         result.Sections.SelectMany(section => section.Fields).Single(field => field.Key == key);

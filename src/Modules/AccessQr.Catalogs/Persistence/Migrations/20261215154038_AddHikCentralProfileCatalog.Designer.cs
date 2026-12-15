@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace AccessQr.Catalogs.Persistence.Migrations
 {
     [DbContext(typeof(CatalogsDbContext))]
-    [Migration("20261215145907_AddHikCentralProfileCatalog")]
+    [Migration("20261215154038_AddHikCentralProfileCatalog")]
     partial class AddHikCentralProfileCatalog
     {
         /// <inheritdoc />
@@ -174,6 +174,11 @@ namespace AccessQr.Catalogs.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<int>("MaxVisitorsPerRequest")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(10);
+
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("datetimeoffset");
 
@@ -197,11 +202,16 @@ namespace AccessQr.Catalogs.Persistence.Migrations
                     b.Property<Guid>("ConfigurationId")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("CreatedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<bool>("Enabled")
                         .HasColumnType("bit");
 
                     b.Property<string>("Key")
-                        .IsRequired()
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
 
@@ -234,7 +244,8 @@ namespace AccessQr.Catalogs.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("ConfigurationId", "Key")
-                        .IsUnique();
+                        .IsUnique()
+                        .HasFilter("[Key] IS NOT NULL");
 
                     b.ToTable("VisitFormFields", "catalogs");
                 });

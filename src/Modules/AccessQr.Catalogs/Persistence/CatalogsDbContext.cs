@@ -19,6 +19,8 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
         base.OnModelCreating(modelBuilder);
         var configuration = modelBuilder.Entity<VisitFormConfiguration>();
         configuration.Property(row => row.Version).IsConcurrencyToken();
+        configuration.Property(row => row.MaxVisitorsPerRequest)
+            .HasDefaultValue(VisitFormConfiguration.DefaultMaxVisitorsPerRequest);
         configuration.HasMany(row => row.Fields).WithOne().HasForeignKey(field => field.ConfigurationId);
         var field = modelBuilder.Entity<VisitFormField>();
         field.ToTable("VisitFormFields");
