@@ -216,6 +216,7 @@ public static class Infrastructure
     {
         await using var scope = services.CreateAsyncScope();
         await HikCentralDevelopmentSeed.ApplyAsync(scope.ServiceProvider.GetRequiredService<CatalogsDbContext>(),
+            scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
     }
 }

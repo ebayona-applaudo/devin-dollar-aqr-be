@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using AccessQr.Api.HikCentral;
+using AccessQr.Catalogs.Domain;
 using AccessQr.Catalogs.Persistence;
+using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.HikCentral;
 using AccessQr.SharedKernel.Time;
 using Microsoft.AspNetCore.Builder;
@@ -32,9 +34,13 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
         Assert.Equal(new[] { "Molinete", "Pluma" },
             await db.HikCentralExemptProfileNames.OrderBy(row => row.Name).Select(row => row.Name).ToArrayAsync());
         var clock = scope.ServiceProvider.GetRequiredService<IUtcClock>();
-        await HikCentralDevelopmentSeed.ApplyAsync(db, clock);
-        await HikCentralDevelopmentSeed.ApplyAsync(db, clock);
+        var audit = scope.ServiceProvider.GetRequiredService<IAuditWriter>();
+        await HikCentralDevelopmentSeed.ApplyAsync(db, audit, clock);
+        await HikCentralDevelopmentSeed.ApplyAsync(db, audit, clock);
         var profiles = await db.HikCentralProfiles.OrderBy(profile => profile.HikCentralId).ToArrayAsync();
+        var seedRecords = await db.Set<AuditRecord>().Where(record => record.EntityType == nameof(HikCentralProfile))
+            .ToArrayAsync();
+        Assert.Equal(5, seedRecords.Length);
 
         await using var app = await StartClientHostAsync(fixtures.MockBaseUrl);
         var client = app.Services.GetRequiredService<IHikCentralClient>();
@@ -42,6 +48,12 @@ public sealed class HikCentralClientContractTests(BackendFixtures fixtures)
         Assert.Equal(5, profiles.Length);
         foreach (var profile in profiles)
         {
+            var record = Assert.Single(seedRecords, row => row.EntityId == profile.Id.ToString());
+            Assert.Equal("seed", record.Action);
+            Assert.Equal(AuditChange.SystemActor, record.Actor);
+            Assert.Null(record.BeforeJson);
+            using var after = JsonDocument.Parse(record.AfterJson!);
+            Assert.Equal(profile.HikCentralId, after.RootElement.GetProperty("hikCentralId").GetString());
             var level = Assert.Single(levels.List, row => row.PrivilegeGroupId == profile.HikCentralId);
             Assert.Equal(level.PrivilegeGroupName, profile.Name);
             Assert.Equal(level.Description, profile.Description);
