@@ -61,6 +61,7 @@ public static class CreateBuildingHandler
                 UserOrigin.Dollarcity, UserStatus.Active, createdAt: clock.UtcNow);
             identity.Users.Add(user);
             accounts.Add(employee.Email, user);
+            Append(identity, "provision", nameof(User), user.Id, new { user.Email, user.Origin, user.Status });
         }
         await identity.SaveChangesAsync(cancellationToken);
 

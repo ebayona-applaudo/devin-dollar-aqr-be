@@ -105,6 +105,15 @@ public sealed class BuildingCreationTests(BackendFixtures fixtures, ITestOutputH
             (user.GivenName, user.Surname, user.Department, user.Origin.ToString(), user.Status.ToString()));
         Assert.Null(user.BusinessCode);
         Assert.Empty(user.Roles);
+        var existingId = existing.UserId.ToString();
+        var newId = user.Id.ToString();
+        var provision = Assert.Single(await identity.Set<AuditRecord>()
+            .Where(record => record.Action == "provision" && (record.EntityId == newId || record.EntityId == existingId))
+            .ToListAsync());
+        Assert.Equal(newId, provision.EntityId);
+        Assert.Equal("User", provision.EntityType);
+        using var details = JsonDocument.Parse(provision.AfterJson!);
+        Assert.Equal(NewEmployee, details.RootElement.GetProperty("email").GetString());
         Assert.Empty(await scope.ServiceProvider.GetRequiredService<NotificationsDbContext>().Notifications.ToListAsync());
     }
 
