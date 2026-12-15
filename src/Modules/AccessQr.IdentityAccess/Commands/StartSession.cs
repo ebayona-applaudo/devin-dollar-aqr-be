@@ -74,7 +74,8 @@ public sealed class StartSession(
             ?? await db.Users.Include(u => u.Roles).SingleOrDefaultAsync(u => u.Email == email, cancellationToken);
         if (user is null)
         {
-            user = User.ProvisionDollarcityEmployee(email, identity.GivenName ?? string.Empty, identity.Surname ?? string.Empty);
+            user = User.ProvisionDollarcityEmployee(email, identity.GivenName ?? string.Empty,
+                identity.Surname ?? string.Empty, signedInAt);
             db.Users.Add(user);
             Audit("provision", user, null, JsonSerializer.Serialize(new { user.Email, user.Origin, user.Status }));
         }

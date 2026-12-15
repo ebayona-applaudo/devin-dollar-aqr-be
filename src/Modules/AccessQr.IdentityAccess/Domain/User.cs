@@ -24,7 +24,8 @@ public sealed class User : Entity
     }
 
     public User(string email, string givenName, string surname, string? department, UserOrigin origin,
-        UserStatus status, string? businessCode = null)
+        UserStatus status, string? businessCode = null, DateTimeOffset createdAt = default,
+        DateTimeOffset? updatedAt = null, DateTimeOffset? archivedAt = null)
     {
         Email = email;
         GivenName = givenName;
@@ -33,6 +34,9 @@ public sealed class User : Entity
         Origin = origin;
         Status = status;
         BusinessCode = businessCode;
+        CreatedAt = createdAt.ToUniversalTime();
+        UpdatedAt = (updatedAt ?? createdAt).ToUniversalTime();
+        ArchivedAt = archivedAt?.ToUniversalTime();
     }
 
     public string Email { get; private set; } = string.Empty;
@@ -42,12 +46,15 @@ public sealed class User : Entity
     public string? Department { get; private set; }
     public UserOrigin Origin { get; private set; }
     public UserStatus Status { get; private set; }
+    public DateTimeOffset CreatedAt { get; private set; }
+    public DateTimeOffset UpdatedAt { get; private set; }
+    public DateTimeOffset? ArchivedAt { get; private set; }
     public string? KeycloakId { get; private set; }
     public DateTimeOffset? LastLoginAt { get; private set; }
     public IReadOnlyCollection<UserRole> Roles => _roles;
 
-    public static User ProvisionDollarcityEmployee(string email, string givenName, string surname) =>
-        new(email, givenName, surname, null, UserOrigin.Dollarcity, UserStatus.Active);
+    public static User ProvisionDollarcityEmployee(string email, string givenName, string surname, DateTimeOffset createdAt) =>
+        new(email, givenName, surname, null, UserOrigin.Dollarcity, UserStatus.Active, createdAt: createdAt);
 
     public void AssignRole(BackofficeRole role)
     {
