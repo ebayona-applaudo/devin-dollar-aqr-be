@@ -284,7 +284,9 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
         await using var app = await StartAsync();
         using var admin = await ClientAsync(app, Admin);
         var seed = (await admin.GetFromJsonAsync<VisitFormResult>(Route))!;
-        var fields = JsonSerializer.Serialize(Request(seed).Fields, JsonSerializerOptions.Web);
+        var request = Request(seed);
+        var fields = JsonSerializer.Serialize(request.Fields, JsonSerializerOptions.Web);
+        var reasons = JsonSerializer.Serialize(request.RejectionReasons, JsonSerializerOptions.Web);
         foreach (var (value, message) in new (string?, string)[]
                  {
                      (null, "Este campo es obligatorio"),
@@ -297,7 +299,7 @@ public sealed class VisitFormConfigurationTests(BackendFixtures fixtures)
                  })
         {
             var limit = value is null ? "" : $",\"maxVisitorsPerRequest\":{value}";
-            var json = $"{{\"version\":{seed.Version + 1},\"fields\":{fields}{limit}}}";
+            var json = $"{{\"version\":{seed.Version + 1},\"fields\":{fields},\"rejectionReasons\":{reasons}{limit}}}";
             using var response = await admin.PutAsync(Route, new StringContent(json, Encoding.UTF8, "application/json"));
             var error = await ErrorAsync(response, HttpStatusCode.BadRequest, "VALIDATION_ERROR");
             Assert.Equal("maxVisitorsPerRequest", error.Field);
