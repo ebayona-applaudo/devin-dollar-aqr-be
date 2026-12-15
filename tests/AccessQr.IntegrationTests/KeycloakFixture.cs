@@ -179,6 +179,55 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
             ? WebAppRedirectUri
             : RedirectUri;
         var verifier = Base64Url(RandomNumberGenerator.GetBytes(32));
+        var authorize = CreateAuthorizationUri(clientId, redirectUri, verifier, idpHint);
+        var step = await browser.FollowAsync(HttpMethod.Get, authorize, null, redirectUri);
+        step = await browser.SubmitAsync(step, new() { ["username"] = email, ["password"] = password }, redirectUri);
+        if (step.Code is null && handleChallenge is not null)
+            step = await browser.SubmitAsync(step, handleChallenge(step), redirectUri);
+        else if (step.Code is null && otpSecret is not null && step.Page.Contains("name=\"otp\"", StringComparison.Ordinal))
+            step = await browser.SubmitAsync(step, new() { ["otp"] = Totp(otpSecret) }, redirectUri);
+        if (step.Code is null)
+            return new SignInAttempt(null, step.Page);
+
+        return await ExchangeCodeAsync(step.Code, clientId, redirectUri, verifier);
+    }
+
+    internal async Task<BrowserStep> ResetWebAppPasswordAsync(
+        KeycloakBrowser browser, string email, string password)
+    {
+        var authorize = CreateAuthorizationUri(WebAppClient, WebAppRedirectUri,
+            Base64Url(RandomNumberGenerator.GetBytes(32)));
+        var login = await browser.FollowAsync(HttpMethod.Get, authorize, null, WebAppRedirectUri);
+        var resetForm = await browser.FollowAsync(HttpMethod.Get,
+            KeycloakBrowser.FindLink(login, "/login-actions/reset-credentials"), null, WebAppRedirectUri);
+        await browser.SubmitAsync(resetForm, new() { ["username"] = email }, WebAppRedirectUri);
+
+        using var mail = new HttpClient { BaseAddress = MailpitUrl };
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        var search = $"/api/v1/search?query=to:{Uri.EscapeDataString(email)}";
+        string messageId;
+        while (true)
+        {
+            var result = await mail.GetFromJsonAsync<JsonElement>(search, timeout.Token);
+            if (result.GetProperty("messages").ValueKind == JsonValueKind.Array &&
+                result.GetProperty("messages").GetArrayLength() > 0)
+            {
+                messageId = result.GetProperty("messages")[0].GetProperty("ID").GetString()!;
+                break;
+            }
+            await Task.Delay(100, timeout.Token);
+        }
+
+        var message = await mail.GetFromJsonAsync<JsonElement>($"/api/v1/message/{messageId}", timeout.Token);
+        var emailPage = new BrowserStep(BaseUrl, message.GetProperty("HTML").GetString()!, null);
+        var passwordForm = await browser.FollowAsync(HttpMethod.Get,
+            KeycloakBrowser.FindLink(emailPage, "/login-actions/action-token"), null, WebAppRedirectUri);
+        return await browser.SubmitAsync(passwordForm,
+            new() { ["password-new"] = password, ["password-confirm"] = password }, WebAppRedirectUri);
+    }
+
+    private Uri CreateAuthorizationUri(string clientId, string redirectUri, string verifier, string? idpHint = null)
+    {
         var query = new Dictionary<string, string?>
         {
             ["client_id"] = clientId,
@@ -190,32 +239,26 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
             ["state"] = Guid.NewGuid().ToString("N"),
             ["kc_idp_hint"] = idpHint
         };
-        var authorize = new Uri(BaseUrl, "realms/accessqr/protocol/openid-connect/auth?" + string.Join("&",
+        return new Uri(BaseUrl, "realms/accessqr/protocol/openid-connect/auth?" + string.Join("&",
             query.Where(pair => pair.Value is not null)
                 .Select(pair => $"{pair.Key}={Uri.EscapeDataString(pair.Value!)}")));
+    }
 
-        var step = await browser.FollowAsync(HttpMethod.Get, authorize, null, redirectUri);
-        step = await browser.SubmitAsync(step, new() { ["username"] = email, ["password"] = password }, redirectUri);
-        if (step.Code is null && handleChallenge is not null)
-            step = await browser.SubmitAsync(step, handleChallenge(step), redirectUri);
-        else if (step.Code is null && otpSecret is not null && step.Page.Contains("name=\"otp\"", StringComparison.Ordinal))
-            step = await browser.SubmitAsync(step, new() { ["otp"] = Totp(otpSecret) }, redirectUri);
-        if (step.Code is null)
-            return new SignInAttempt(null, step.Page);
-
+    private async Task<SignInAttempt> ExchangeCodeAsync(string code, string clientId, string redirectUri, string verifier)
+    {
         using var http = new HttpClient();
         using var response = await http.PostAsync(new Uri(BaseUrl, "realms/accessqr/protocol/openid-connect/token"),
             new FormUrlEncodedContent(new Dictionary<string, string>
             {
                 ["grant_type"] = "authorization_code",
                 ["client_id"] = clientId,
-                ["code"] = step.Code,
+                ["code"] = code,
                 ["redirect_uri"] = redirectUri,
                 ["code_verifier"] = verifier
             }));
         response.EnsureSuccessStatusCode();
         var tokens = await response.Content.ReadFromJsonAsync<JsonElement>();
-        return new SignInAttempt(tokens.GetProperty("access_token").GetString(), step.Page)
+        return new SignInAttempt(tokens.GetProperty("access_token").GetString(), string.Empty)
         {
             IdToken = tokens.GetProperty("id_token").GetString(),
             RefreshToken = tokens.GetProperty("refresh_token").GetString()
@@ -276,6 +319,11 @@ internal sealed partial class KeycloakBrowser : IDisposable
         return secret.Success ? WebUtility.HtmlDecode(secret.Groups[1].Value)
             : throw new InvalidOperationException("Sign-in did not reach the OTP setup prompt.");
     }
+
+    public static Uri FindLink(BrowserStep step, string path) =>
+        LinkHref().Matches(step.Page)
+            .Select(match => new Uri(step.Url, WebUtility.HtmlDecode(match.Groups[1].Value)))
+            .First(link => link.AbsolutePath.EndsWith(path, StringComparison.Ordinal));
 
     public async Task<BrowserStep> FollowAsync(HttpMethod method, Uri url, Dictionary<string, string>? form,
         string redirectUri)
@@ -344,6 +392,9 @@ internal sealed partial class KeycloakBrowser : IDisposable
 
     [GeneratedRegex("<form[^>]*action=\"([^\"]+)\"")]
     private static partial Regex FormAction();
+
+    [GeneratedRegex("<a\\b[^>]*href=[\"']([^\"']+)[\"']")]
+    private static partial Regex LinkHref();
 
     [GeneratedRegex("name=\"totpSecret\" value=\"([^\"]+)\"")]
     private static partial Regex OtpSetupSecret();

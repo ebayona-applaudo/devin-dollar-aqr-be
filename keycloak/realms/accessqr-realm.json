@@ -25,6 +25,7 @@
   "actionTokenGeneratedByAdminLifespan": 604800,
   "passwordPolicy": "length(10) and upperCase(1) and digits(1) and regexPattern((?=.*[¡!+?¿.$%&/()=@,])(?!.*(?iu:password|contraseña|usuario|administrador|dollarcity|qwerty|12345678)).*) and passwordBlacklist(banned-words.txt) and passwordHistory(6) and notUsername and forceExpiredPasswordChange(90)",
   "browserFlow": "accessqr browser",
+  "resetCredentialsFlow": "accessqr reset credentials",
   "otpPolicyType": "totp",
   "otpPolicyAlgorithm": "HmacSHA1",
   "otpPolicyDigits": 6,
@@ -274,7 +275,42 @@
       }
     }
   ],
+  "authenticatorConfig": [
+    {
+      "alias": "accessqr sign in after password reset",
+      "config": {
+        "force-login": "true"
+      }
+    }
+  ],
   "authenticationFlows": [
+    {
+      "alias": "accessqr reset credentials",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "reset-credentials-choose-user",
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "authenticatorFlow": false
+        },
+        {
+          "authenticator": "reset-credential-email",
+          "authenticatorConfig": "accessqr sign in after password reset",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "authenticatorFlow": false
+        },
+        {
+          "authenticator": "reset-password",
+          "requirement": "REQUIRED",
+          "priority": 30,
+          "authenticatorFlow": false
+        }
+      ]
+    },
     {
       "alias": "accessqr browser",
       "providerId": "basic-flow",

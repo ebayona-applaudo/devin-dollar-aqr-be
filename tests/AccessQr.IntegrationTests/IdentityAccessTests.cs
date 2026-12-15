@@ -96,6 +96,50 @@ public sealed class IdentityAccessTests(BackendFixtures fixtures)
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Password_reset_requires_a_new_WebApp_sign_in_with_otp(bool hasOtp)
+    {
+        var email = $"reset-{Guid.NewGuid():N}@example.com";
+        var oldPassword = KeycloakFixture.NewPassword();
+        using var admin = await Keycloak.CreateAdminClientAsync();
+        using var create = await admin.PostAsJsonAsync("accessqr/users", new
+        {
+            username = email, email, firstName = "Test", lastName = "Reset", enabled = true, emailVerified = true,
+            credentials = new[] { new { type = "password", value = oldPassword, temporary = false } }
+        });
+        create.EnsureSuccessStatusCode();
+        string? otpSecret = null;
+        if (hasOtp)
+        {
+            var (enrollment, secret) = await Keycloak.EnrollWebAppOtpAsync(email, oldPassword);
+            Assert.True(enrollment.AccessToken is not null, "Precondition: user enrolled OTP.");
+            otpSecret = secret;
+        }
+
+        using var browser = new KeycloakBrowser();
+        var newPassword = KeycloakFixture.NewPassword();
+        var reset = await Keycloak.ResetWebAppPasswordAsync(browser, email, newPassword);
+        Assert.True(reset.Code is null, "Password recovery must not issue an authorization code.");
+
+        var afterReset = await Keycloak.SignInAsync(browser, email, newPassword, otpSecret: null,
+            clientId: KeycloakFixture.WebAppClient, handleChallenge: step =>
+            {
+                if (otpSecret is not null)
+                {
+                    Assert.True(step.Page.Contains("name=\"otp\"", StringComparison.Ordinal),
+                        "User with an enrolled factor must reach the OTP challenge.");
+                    return new() { ["otp"] = KeycloakFixture.Totp(otpSecret) };
+                }
+
+                var secret = KeycloakBrowser.ReadOtpSetupSecret(step.Page);
+                return new() { ["totpSecret"] = secret, ["totp"] = KeycloakFixture.Totp(secret) };
+            });
+        Assert.True(afterReset.AccessToken is not null, "Password and OTP must complete the new sign-in.");
+        Assert.True(KeycloakFixture.Claims(afterReset.Token).GetProperty("mfa_verified").GetBoolean());
+    }
+
     [Fact]
     public async Task Backoffice_RP_initiated_logout_revokes_the_browser_sessions_refresh_token()
     {
