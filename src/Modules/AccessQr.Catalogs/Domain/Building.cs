@@ -1,4 +1,5 @@
 using AccessQr.SharedKernel.Domain;
+using AccessQr.SharedKernel.Errors;
 using AccessQr.SharedKernel.Persistence;
 using AccessQr.SharedKernel.Time;
 
@@ -24,6 +25,23 @@ public sealed class Building : Entity
     public DateTimeOffset? ArchivedAt { get; private set; }
     public DateTimeOffset CreatedAt { get; private set; }
     public DateTimeOffset UpdatedAt { get; private set; }
+
+    public void ChangeStatus(BuildingStatus status, DateTimeOffset changedAt)
+    {
+        if (ArchivedAt is not null || Status == status)
+            throw new InvalidTransitionException();
+        Status = status;
+        UpdatedAt = changedAt.ToUniversalTime();
+    }
+
+    public void Unarchive(DateTimeOffset changedAt)
+    {
+        if (ArchivedAt is null)
+            throw new InvalidTransitionException();
+        ArchivedAt = null;
+        Status = BuildingStatus.Active;
+        UpdatedAt = changedAt.ToUniversalTime();
+    }
 
     public static async Task<Building> CreateAsync(string name, string address, IBusinessCodeGenerator codes,
         IUtcClock clock, CancellationToken cancellationToken = default)
