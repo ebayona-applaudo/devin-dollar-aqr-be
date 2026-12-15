@@ -23,7 +23,8 @@ const string keycloakBrowserUrl = "http://localhost:8080";
 const string backofficeUrl = "http://localhost:5173";
 const string webAppUrl = "http://localhost:5174";
 // Feeds both the realm's SSO session idle and the web apps' browser idle timeout, so they stay equal.
-var idleTimeoutSeconds = builder.AddParameter("idle-timeout-seconds", "1800");
+var idleTimeoutSeconds = builder.AddParameter("idle-timeout-seconds",
+    builder.Configuration["Parameters:idle-timeout-seconds"] ?? "1800");
 var backendClientSecret = AddSecret("keycloak-backend-client-secret",
     new GenerateParameterDefault { MinLength = 32, Special = false });
 var keycloak = builder.AddKeycloak("keycloak", new Uri(keycloakBrowserUrl).Port)
