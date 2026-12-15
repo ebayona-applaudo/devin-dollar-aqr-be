@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
 using AccessQr.IdentityAccess.Persistence;
@@ -53,12 +54,14 @@ public sealed class BackofficePermissionMiddleware(RequestDelegate next)
     private static async Task<string> DefaultDenialMessageAsync(IdentityAccessDbContext db, string permission,
         CancellationToken cancellationToken)
     {
+        var culture = CultureInfo.CurrentUICulture;
         var parts = permission.Split(':');
-        var label = await db.Permissions.AsNoTracking()
-            .Where(entry => entry.Module.Code == parts[0] && entry.Action == parts[1])
-            .Select(entry => entry.Label)
-            .SingleAsync(cancellationToken);
-        return $"No tiene permisos para {label}";
+        var label = PermissionDenialMessage.TranslatedLabel(permission, culture)
+            ?? await db.Permissions.AsNoTracking()
+                .Where(entry => entry.Module.Code == parts[0] && entry.Action == parts[1])
+                .Select(entry => entry.Label)
+                .SingleAsync(cancellationToken);
+        return PermissionDenialMessage.Format(label, culture);
     }
 }
 
