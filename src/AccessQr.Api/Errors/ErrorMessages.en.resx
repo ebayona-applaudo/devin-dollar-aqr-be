@@ -8,6 +8,7 @@
   <data name="INVALID_FIELD" xml:space="preserve"><value>This field is invalid.</value></data>
   <data name="UNAUTHENTICATED" xml:space="preserve"><value>Sign in to continue.</value></data>
   <data name="TOKEN_MISSING" xml:space="preserve"><value>Sign in to continue.</value></data>
+  <data name="MFA_REQUIRED" xml:space="preserve"><value>Sign in to continue.</value></data>
   <data name="INVALID_TOKEN" xml:space="preserve"><value>There was a problem with your session. Please sign in again.</value></data>
   <data name="USER_RESOLUTION_UNAVAILABLE" xml:space="preserve"><value>Your user could not be resolved. Try again.</value></data>
   <data name="FORBIDDEN" xml:space="preserve"><value>You don’t have permission to perform this action.</value></data>

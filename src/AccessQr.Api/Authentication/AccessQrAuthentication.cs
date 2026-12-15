@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using AccessQr.Api.Errors;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.Extensions.Options;
@@ -38,6 +39,19 @@ public static class AccessQrAuthentication
         jwt.TokenValidationParameters.ClockSkew = TimeSpan.Zero;
         jwt.Events = new JwtBearerEvents
         {
+            OnTokenValidated = context =>
+            {
+                var principal = context.Principal!;
+                if (principal.FindFirstValue("azp") == "accessqr-webapp"
+                    && !principal.HasClaim(claim => claim.Type == "identity_provider")
+                    && !principal.HasClaim(claim => claim.Type == "mfa_verified"
+                        && claim.ValueType == ClaimValueTypes.Boolean
+                        && bool.TryParse(claim.Value, out var verified) && verified))
+                {
+                    context.Fail(new MfaRequiredException());
+                }
+                return Task.CompletedTask;
+            },
             OnAuthenticationFailed = context =>
             {
                 context.HttpContext.RequestServices.GetRequiredService<ILoggerFactory>()
@@ -51,10 +65,13 @@ public static class AccessQrAuthentication
             {
                 context.HandleResponse();
                 var missing = context.AuthenticateFailure is null && context.Request.Headers.Authorization.Count == 0;
-                context.Response.Headers.WWWAuthenticate = missing ? "Bearer" : "Bearer error=\"invalid_token\"";
+                var mfaRequired = context.AuthenticateFailure is MfaRequiredException;
+                context.Response.Headers.WWWAuthenticate = missing || mfaRequired ? "Bearer" : "Bearer error=\"invalid_token\"";
                 return ApiErrorMiddleware.WriteErrorAsync(context.HttpContext, StatusCodes.Status401Unauthorized,
-                    missing ? "TOKEN_MISSING" : "INVALID_TOKEN");
+                    missing ? "TOKEN_MISSING" : mfaRequired ? "MFA_REQUIRED" : "INVALID_TOKEN");
             }
         };
     }
+
+    private sealed class MfaRequiredException : Exception;
 }

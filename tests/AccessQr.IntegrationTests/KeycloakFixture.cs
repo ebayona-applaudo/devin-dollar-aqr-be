@@ -145,8 +145,34 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
         return await SignInAsync(browser, email, password, otpSecret, idpHint, clientId);
     }
 
+    internal async Task<(SignInAttempt Attempt, string Secret)> EnrollWebAppOtpAsync(string email, string password)
+    {
+        using var browser = new KeycloakBrowser();
+        string? secret = null;
+        var attempt = await SignInAsync(browser, email, password, otpSecret: null, clientId: WebAppClient,
+            handleChallenge: step =>
+            {
+                secret = KeycloakBrowser.ReadOtpSetupSecret(step.Page);
+                return new() { ["totpSecret"] = secret, ["totp"] = Totp(secret, stepOffset: -1), ["userLabel"] = "Mi teléfono" };
+            });
+        return (attempt, secret ?? throw new InvalidOperationException("Sign-in did not require OTP setup."));
+    }
+
+    internal async Task<SignInAttempt> SignInWithWrongWebAppOtpAsync(string email, string password)
+    {
+        using var browser = new KeycloakBrowser();
+        return await SignInAsync(browser, email, password, otpSecret: null, clientId: WebAppClient,
+            handleChallenge: step =>
+            {
+                if (!step.Page.Contains("name=\"otp\"", StringComparison.Ordinal))
+                    throw new InvalidOperationException("Sign-in did not reach the OTP prompt.");
+                return new() { ["otp"] = "invalid" };
+            });
+    }
+
     internal async Task<SignInAttempt> SignInAsync(KeycloakBrowser browser, string email, string password,
-        string? otpSecret, string? idpHint = null, string clientId = BackofficeClient)
+        string? otpSecret, string? idpHint = null, string clientId = BackofficeClient,
+        Func<BrowserStep, Dictionary<string, string>>? handleChallenge = null)
     {
         var redirectUri = string.Equals(clientId, WebAppClient, StringComparison.Ordinal)
             ? WebAppRedirectUri
@@ -169,7 +195,9 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
 
         var step = await browser.FollowAsync(HttpMethod.Get, authorize, null, redirectUri);
         step = await browser.SubmitAsync(step, new() { ["username"] = email, ["password"] = password }, redirectUri);
-        if (step.Code is null && otpSecret is not null && step.Page.Contains("name=\"otp\"", StringComparison.Ordinal))
+        if (step.Code is null && handleChallenge is not null)
+            step = await browser.SubmitAsync(step, handleChallenge(step), redirectUri);
+        else if (step.Code is null && otpSecret is not null && step.Page.Contains("name=\"otp\"", StringComparison.Ordinal))
             step = await browser.SubmitAsync(step, new() { ["otp"] = Totp(otpSecret) }, redirectUri);
         if (step.Code is null)
             return new SignInAttempt(null, step.Page);
@@ -200,10 +228,10 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
         return JsonDocument.Parse(Convert.FromBase64String(payload)).RootElement.Clone();
     }
 
-    public static string Totp(string secret)
+    public static string Totp(string secret, int stepOffset = 0)
     {
         Span<byte> counter = stackalloc byte[8];
-        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(counter, DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30);
+        System.Buffers.Binary.BinaryPrimitives.WriteInt64BigEndian(counter, DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 30 + stepOffset);
         var hash = HMACSHA1.HashData(Encoding.UTF8.GetBytes(secret), counter);
         var offset = hash[^1] & 0x0f;
         var value = System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(hash.AsSpan(offset)) & 0x7fffffff;
@@ -240,6 +268,13 @@ internal sealed partial class KeycloakBrowser : IDisposable
     private readonly Dictionary<(string Name, string Path), string> _cookies = [];
 
     public void Dispose() => _http.Dispose();
+
+    public static string ReadOtpSetupSecret(string page)
+    {
+        var secret = OtpSetupSecret().Match(page);
+        return secret.Success ? WebUtility.HtmlDecode(secret.Groups[1].Value)
+            : throw new InvalidOperationException("Sign-in did not reach the OTP setup prompt.");
+    }
 
     public async Task<BrowserStep> FollowAsync(HttpMethod method, Uri url, Dictionary<string, string>? form,
         string redirectUri)
@@ -308,4 +343,7 @@ internal sealed partial class KeycloakBrowser : IDisposable
 
     [GeneratedRegex("<form[^>]*action=\"([^\"]+)\"")]
     private static partial Regex FormAction();
+
+    [GeneratedRegex("name=\"totpSecret\" value=\"([^\"]+)\"")]
+    private static partial Regex OtpSetupSecret();
 }

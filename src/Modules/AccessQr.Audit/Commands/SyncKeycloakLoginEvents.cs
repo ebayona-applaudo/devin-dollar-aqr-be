@@ -191,7 +191,10 @@ public static class KeycloakLoginEventMapper
         {
             if (!isCredentialError)
                 return null;
-            result = LoginResults.FailedEmptyField;
+            result = !string.IsNullOrWhiteSpace(ev.UserId)
+                && string.Equals(ev.Error, "invalid_user_credentials", StringComparison.Ordinal)
+                ? LoginResults.InvalidCredentials
+                : LoginResults.FailedEmptyField;
         }
         else if (isCredentialError)
         {
