@@ -32,6 +32,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         notification.Property(item => item.CorrelationId).HasMaxLength(128);
         notification.Property(item => item.IpAddress).HasMaxLength(45);
         notification.Property(item => item.Reason).HasMaxLength(64);
+        notification.HasIndex(item => item.ResolvedRequestId).IsUnique();
         notification.HasOne<NotificationTemplate>().WithMany().HasForeignKey(item => item.TemplateId)
             .OnDelete(DeleteBehavior.Restrict);
 

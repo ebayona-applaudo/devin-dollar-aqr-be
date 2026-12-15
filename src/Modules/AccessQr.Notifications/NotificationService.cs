@@ -43,7 +43,65 @@ public sealed class NotificationService
         await using var db = await JoinAsync(producer, cancellationToken);
         var addresses = request.Recipient.Address is { } address
             ? [address] : await _administrators.ResolveAsync(producer, cancellationToken);
-        var notifications = await PrepareAsync(db, request, addresses, persistData: true, cancellationToken);
+        return await EnqueueAsync(db, messages, request, addresses, cancellationToken);
+    }
+
+    public async Task<NotificationResult?> EnqueueRequestResolvedAsync(ModuleDbContext producer, IMessageContext messages,
+        RequestResolution resolution, NotificationTrigger trigger, CancellationToken cancellationToken = default)
+    {
+        var type = resolution.Status switch
+        {
+            RequestResolutionStatus.Approved or RequestResolutionStatus.PartiallyApproved =>
+                NotificationType.REQUEST_APPROVED,
+            RequestResolutionStatus.Rejected => NotificationType.REQUEST_REJECTED,
+            _ => throw new ArgumentOutOfRangeException(nameof(resolution), "Only resolved requests can be emailed.")
+        };
+        var partiallyApproved = resolution.Status == RequestResolutionStatus.PartiallyApproved;
+        var data = JsonSerializer.SerializeToElement(new
+        {
+            requestNumber = resolution.RequestNumber,
+            firstName = resolution.Requester.FirstName,
+            visitors = resolution.VisitorNames,
+            startsAt = resolution.StartsAt.ToUniversalTime(),
+            endsAt = resolution.EndsAt.ToUniversalTime(),
+            approval = partiallyApproved ? "aprobada parcialmente" : "aprobada",
+            partiallyApproved,
+            fullyApproved = resolution.Status == RequestResolutionStatus.Approved,
+            approvedLevels = type == NotificationType.REQUEST_APPROVED
+                ? resolution.ApprovedLevels.Select(level => new
+                {
+                    profile = level.ProfileName, areas = string.Join(", ", level.AreaNames)
+                }) : null,
+            rejectedLevels = type == NotificationType.REQUEST_REJECTED
+                ? resolution.RejectedLevels.Select(level => new
+                {
+                    profile = level.ProfileName, reasons = string.Join(", ", level.ReasonNames), comment = level.Comment
+                }) : null
+        });
+        var request = new NotificationRequest(type, NotificationRecipient.Email(resolution.Requester.Email), data,
+            trigger with { Event = resolution.RequestNumber }, resolution.OffsetHours);
+
+        await using var db = await JoinAsync(producer, cancellationToken);
+        var resource = $"accessqr-request-resolved:{resolution.RequestId:D}";
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            DECLARE @result int;
+            EXEC @result = sys.sp_getapplock @Resource={resource}, @LockMode='Exclusive', @LockOwner='Transaction';
+            IF @result < 0 THROW 51000, 'Could not acquire request resolution notification lock.', 1;
+            """, cancellationToken);
+        if (await db.Notifications.AnyAsync(item => item.ResolvedRequestId == resolution.RequestId, cancellationToken))
+            return null;
+
+        var notifications = await EnqueueAsync(db, messages, request, [resolution.Requester.Email], cancellationToken,
+            resolution.RequestId, resolution.Requester.UserId);
+        return notifications.Single();
+    }
+
+    private async Task<IReadOnlyList<NotificationResult>> EnqueueAsync(NotificationsDbContext db, IMessageContext messages,
+        NotificationRequest request, IReadOnlyList<string> addresses, CancellationToken cancellationToken,
+        Guid? resolvedRequestId = null, Guid? requesterUserId = null)
+    {
+        var notifications = await PrepareAsync(db, request, addresses, persistData: true, cancellationToken,
+            resolvedRequestId, requesterUserId);
         await db.SaveChangesAsync(cancellationToken);
         foreach (var notification in notifications.Where(item => item.Status == NotificationStatus.Pending))
             await messages.PublishAsync(new DeliverNotification(notification.Id));
@@ -64,7 +122,9 @@ public sealed class NotificationService
             return false;
 
         var notification = await db.Notifications.SingleAsync(item => item.Id == id, cancellationToken);
-        AppendAudit(db, notification, "NOTIFICATION_CANCELLED");
+        var version = await db.Templates.Where(item => item.Id == notification.TemplateId)
+            .Select(item => (int?)item.Version).SingleOrDefaultAsync(cancellationToken);
+        AppendAudit(db, notification, "NOTIFICATION_CANCELLED", version);
         await db.SaveChangesAsync(cancellationToken);
         return true;
     }
@@ -86,7 +146,8 @@ public sealed class NotificationService
     }
 
     private async Task<List<Notification>> PrepareAsync(NotificationsDbContext db, NotificationRequest request,
-        IReadOnlyList<string> addresses, bool persistData, CancellationToken cancellationToken)
+        IReadOnlyList<string> addresses, bool persistData, CancellationToken cancellationToken,
+        Guid? resolvedRequestId = null, Guid? requesterUserId = null)
     {
         if (!Enum.IsDefined(request.Type))
             throw new ArgumentOutOfRangeException(nameof(request), "Unknown notification type.");
@@ -107,13 +168,13 @@ public sealed class NotificationService
             var data = status == NotificationStatus.Pending && persistData
                 ? _protector.Protect(BuildData(request).GetRawText()) : null;
             var notification = new Notification(request.Type, template?.Id, recipient, data,
-                offset, request.Trigger, _clock.UtcNow, status, reason);
+                offset, request.Trigger, _clock.UtcNow, status, reason, resolvedRequestId, requesterUserId);
             db.Notifications.Add(notification);
-            AppendAudit(db, notification, "NOTIFICATION_ENQUEUED");
+            AppendAudit(db, notification, "NOTIFICATION_ENQUEUED", template?.Version);
             if (status == NotificationStatus.Suppressed)
-                AppendAudit(db, notification, "NOTIFICATION_SUPPRESSED");
+                AppendAudit(db, notification, "NOTIFICATION_SUPPRESSED", template?.Version);
             if (status == NotificationStatus.Undeliverable)
-                AppendAudit(db, notification, "NOTIFICATION_FAILED");
+                AppendAudit(db, notification, "NOTIFICATION_FAILED", template?.Version);
             result.Add(notification);
         }
 
@@ -152,12 +213,17 @@ public sealed class NotificationService
         }
     }
 
-    private void AppendAudit(NotificationsDbContext db, Notification notification, string action) =>
-        AppendAudit(_audit, db, notification, action);
+    private void AppendAudit(NotificationsDbContext db, Notification notification, string action, int? templateVersion) =>
+        AppendAudit(_audit, db, notification, action, templateVersion);
 
-    internal static void AppendAudit(IAuditWriter audit, NotificationsDbContext db, Notification notification, string action) =>
+    internal static void AppendAudit(IAuditWriter audit, NotificationsDbContext db, Notification notification,
+        string action, int? templateVersion) =>
         audit.Append(db, new AuditChange(notification.Actor, action, "NOTIFICATION", notification.Id.ToString(),
-            null, JsonSerializer.Serialize(new { Type = notification.Type.ToString(), notification.TemplateId,
-                Status = notification.Status.ToString(), notification.Reason, notification.Trigger }),
+            null, JsonSerializer.Serialize(new
+            {
+                Type = notification.Type.ToString(), notification.TemplateId, TemplateVersion = templateVersion,
+                Status = notification.Status.ToString(), notification.Reason, notification.Trigger,
+                notification.ResolvedRequestId, notification.RequesterUserId
+            }),
             notification.IpAddress, notification.CorrelationId));
 }
