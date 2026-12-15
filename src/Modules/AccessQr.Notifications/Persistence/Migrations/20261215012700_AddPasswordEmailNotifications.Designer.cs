@@ -12,7 +12,7 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace AccessQr.Notifications.Persistence.Migrations
 {
     [DbContext(typeof(NotificationsDbContext))]
-    [Migration("20261215011735_AddPasswordEmailNotifications")]
+    [Migration("20261215012700_AddPasswordEmailNotifications")]
     partial class AddPasswordEmailNotifications
     {
         /// <inheritdoc />
@@ -27,6 +27,22 @@ namespace AccessQr.Notifications.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("AccessQr.Notifications.Domain.EmailOutage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("AlertedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("EmailOutages", "notifications");
+                });
+
             modelBuilder.Entity("AccessQr.Notifications.Domain.Notification", b =>
                 {
                     b.Property<Guid>("Id")
@@ -36,6 +52,9 @@ namespace AccessQr.Notifications.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<int>("AttemptCount")
+                        .HasColumnType("int");
 
                     b.Property<string>("CorrelationId")
                         .IsRequired()
@@ -52,6 +71,9 @@ namespace AccessQr.Notifications.Persistence.Migrations
                     b.Property<string>("IpAddress")
                         .HasMaxLength(45)
                         .HasColumnType("nvarchar(45)");
+
+                    b.Property<DateTimeOffset?>("NextRetryAt")
+                        .HasColumnType("datetimeoffset");
 
                     b.Property<int>("OffsetHours")
                         .HasColumnType("int");
