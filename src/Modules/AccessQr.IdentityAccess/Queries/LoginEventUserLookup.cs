@@ -37,6 +37,6 @@ public sealed class LoginEventUserLookup(
             ? "Dollarcity"
             : ((await webAppRoles.ResolveAsync(user.Id, cancellationToken)).TenantName ?? string.Empty);
 
-        return new LoginEventUserMatch(user.Id, company);
+        return new LoginEventUserMatch(user.Id, company, user.Email);
     }
 }

@@ -15,6 +15,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Wolverine;
+using Wolverine.EntityFrameworkCore;
 
 namespace AccessQr.Audit.Commands;
 
@@ -28,6 +29,7 @@ public sealed class KeycloakEventsOptions
     public string BackendClientSecret { get; set; } = string.Empty;
     public string TargetClientId { get; set; } = DefaultTargetClientId;
     public TimeSpan Interval { get; set; } = TimeSpan.FromMinutes(1);
+    public TimeSpan LockoutDuration { get; set; } = TimeSpan.FromMinutes(30);
     public string MessagingConnectionString { get; set; } = string.Empty;
 
     public bool IsConfigured =>
@@ -116,8 +118,8 @@ public sealed class KeycloakEventsClient(
                 break;
         }
 
-        collected.Sort((left, right) => left.Time.CompareTo(right.Time));
-        return collected;
+        collected.Reverse();
+        return collected.OrderBy(ev => ev.Time).ToArray();
     }
 
     private async Task<string> RequestServiceAccountTokenAsync(
@@ -170,7 +172,7 @@ public static class KeycloakLoginEventMapper
     public const int MaxIpAddressLength = 64;
     public const int MaxEventIdLength = 128;
 
-    public static readonly string[] TrackedEventTypes = ["LOGIN_ERROR"];
+    public static readonly string[] TrackedEventTypes = ["LOGIN", "LOGIN_ERROR"];
 
     public static MappedKeycloakLoginEvent? Map(KeycloakAdminEvent ev)
     {
@@ -187,7 +189,11 @@ public static class KeycloakLoginEventMapper
             || string.Equals(ev.Error, "missing_username", StringComparison.Ordinal);
 
         string? result;
-        if (string.IsNullOrWhiteSpace(username))
+        if (string.Equals(ev.Error, "user_temporarily_disabled", StringComparison.Ordinal))
+        {
+            result = LoginResults.AccountDisabled;
+        }
+        else if (string.IsNullOrWhiteSpace(username))
         {
             if (!isCredentialError)
                 return null;
@@ -263,11 +269,14 @@ public static class SyncKeycloakLoginEventsHandler
                 var db = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
                 var loginRecords = scope.ServiceProvider.GetRequiredService<ILoginRecordWriter>();
                 var userLookup = scope.ServiceProvider.GetRequiredService<ILoginEventUserLookup>();
+                var lockouts = new KeycloakLockoutAudit(db,
+                    scope.ServiceProvider.GetRequiredService<IDbContextOutbox>(), settings.LockoutDuration);
 
                 var cursor = await db.KeycloakEventCursors
                     .SingleOrDefaultAsync(c => c.ClientId == settings.TargetClientId, cancellationToken);
                 var sinceTimeMs = cursor?.LastEventTimeMs ?? 0;
-                var querySinceTimeMs = sinceTimeMs > 0 ? Math.Max(0, sinceTimeMs - LookbackWindowMs) : 0;
+                var replaySinceTimeMs = Math.Max(0, sinceTimeMs - LookbackWindowMs);
+                var querySinceTimeMs = Math.Max(0, replaySinceTimeMs - (long)KeycloakLockoutAudit.FailureResetTime.TotalMilliseconds);
                 var retentionCutoffUtc = clock.UtcNow - retention;
 
                 var events = await keycloakEvents.GetEventsAsync(
@@ -275,12 +284,21 @@ public static class SyncKeycloakLoginEventsHandler
                     KeycloakLoginEventMapper.TrackedEventTypes,
                     querySinceTimeMs,
                     cancellationToken);
+                var recentUsers = events.Where(ev => ev.Time >= replaySinceTimeMs && IsCountedFailure(ev))
+                    .Select(ev => ev.UserId!).ToHashSet(StringComparer.Ordinal);
+                var userMatches = new Dictionary<string, LoginEventUserMatch>(StringComparer.Ordinal);
 
                 long maxTimeMs = sinceTimeMs;
                 foreach (var ev in events)
                 {
                     if (ev.Time > maxTimeMs)
                         maxTimeMs = ev.Time;
+
+                    if (ev.Type == "LOGIN")
+                    {
+                        lockouts.Reset(ev.UserId);
+                        continue;
+                    }
 
                     var mapped = KeycloakLoginEventMapper.Map(ev);
                     if (mapped is null)
@@ -299,12 +317,22 @@ public static class SyncKeycloakLoginEventsHandler
                         continue;
                     }
 
-                    var userMatch = await userLookup.FindAsync(ev.UserId, mapped.Email, cancellationToken);
+                    var countsForLockout = IsCountedFailure(ev) && recentUsers.Contains(ev.UserId!);
+                    if (ev.Time < replaySinceTimeMs && !countsForLockout)
+                        continue;
+
+                    LoginEventUserMatch? userMatch = null;
+                    if (ev.UserId is null || !userMatches.TryGetValue(ev.UserId, out userMatch))
+                    {
+                        userMatch = await userLookup.FindAsync(ev.UserId, mapped.Email, cancellationToken);
+                        if (ev.UserId is not null && userMatch is not null)
+                            userMatches.Add(ev.UserId, userMatch);
+                    }
                     var entry = new LoginRecordEntry(
                         SessionId: null,
                         ClientId: settings.TargetClientId,
                         UserId: userMatch?.UserId,
-                        Email: mapped.Email,
+                        Email: mapped.Email.Length == 0 ? userMatch?.Email ?? mapped.Email : mapped.Email,
                         Roles: [],
                         Platform: mapped.Platform,
                         AuthenticationMethod: mapped.AuthenticationMethod,
@@ -315,7 +343,11 @@ public static class SyncKeycloakLoginEventsHandler
                         UserAgent: mapped.UserAgent,
                         KeycloakEventId: mapped.EventId);
 
-                    await loginRecords.RecordAsync(entry, cancellationToken);
+                    if (ev.Time >= replaySinceTimeMs)
+                        await loginRecords.RecordAsync(entry, cancellationToken);
+
+                    if (countsForLockout)
+                        await lockouts.TrackFailureAsync(ev.UserId!, entry, ev.Time >= replaySinceTimeMs, cancellationToken);
                 }
 
                 if (events.Count > 0)
@@ -343,6 +375,9 @@ public static class SyncKeycloakLoginEventsHandler
         if (command.ScheduleNext)
             await messages.ScheduleAsync(new SyncKeycloakLoginEvents(ScheduleNext: true), clock.UtcNow + interval);
     }
+
+    private static bool IsCountedFailure(KeycloakAdminEvent ev) =>
+        ev.Type == "LOGIN_ERROR" && ev.Error == "invalid_user_credentials" && !string.IsNullOrWhiteSpace(ev.UserId);
 }
 
 public sealed class KeycloakEventsBootstrap(
