@@ -147,6 +147,7 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures, ITestOutputHel
         try
         {
             await using var app = await StartBackendAsync(fixtures.NewDatabase());
+            var startedAt = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
             var initial = await Keycloak.SignInAsync(email, Keycloak.ExtHostPassword, Keycloak.ExtHostOtpSecret,
                 clientId: KeycloakFixture.WebAppClient);
             Assert.NotNull(initial.AccessToken);
@@ -175,7 +176,8 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures, ITestOutputHel
                 "UPDATE [audit].[KeycloakEventCursors] SET [LastEventTimeMs] = 0;");
             await InvokeSyncAsync(app);
 
-            var records = await db.LoginRecords.AsNoTracking().Where(r => r.Email == email).ToListAsync();
+            var records = await db.LoginRecords.AsNoTracking()
+                .Where(r => r.Email == email && r.OccurredAtUtc >= startedAt).ToListAsync();
             var locked = Assert.Single(records, r => r.Result == LoginResults.LockoutActivated);
             Assert.Equal(7, locked.FailedAttempts);
             Assert.NotNull(locked.UserId);
