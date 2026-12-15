@@ -1,4 +1,5 @@
 using AccessQr.Catalogs.Persistence;
+using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.Time;
 
 namespace AccessQr.Api.Configuration;
@@ -14,6 +15,7 @@ internal sealed class AreaSeedStartup(IServiceScopeFactory scopes, IConfiguratio
         await using var scope = scopes.CreateAsyncScope();
         await AreaSeed.ApplyAsync(Path.GetFullPath(path, AppContext.BaseDirectory),
             scope.ServiceProvider.GetRequiredService<CatalogsDbContext>(),
+            scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
     }
 

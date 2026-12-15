@@ -81,6 +81,25 @@ public sealed class AreaCatalogTests(BackendFixtures fixtures, ITestOutputHelper
             Assert.Equal(newId, updated.Single(area => area.Name == "Parqueo").Id);
             Assert.Equal(parking.Id, updated.Single(area => area.Name == "Estacionamiento").Id);
             Assert.Equal(updated, await ReadSeedAsync(database, path));
+
+            await using var app = await StartAsync(database, path);
+            await using var scope = app.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+            var audit = await db.Set<AuditRecord>().Where(row => row.EntityType == nameof(Area) &&
+                (row.EntityId == parking.Id.ToString() || row.EntityId == newId.ToString())).ToArrayAsync();
+            Assert.Equal(3, audit.Length);
+            Assert.All(audit, row =>
+            {
+                Assert.Equal(AuditChange.SystemActor, row.Actor);
+                Assert.Equal("seed", row.Action);
+                Assert.Equal("area-seed", row.CorrelationId);
+            });
+            var added = Assert.Single(audit, row => row.EntityId == newId.ToString());
+            Assert.Null(added.BeforeJson);
+            Assert.Equal("Parqueo", ReadAuditName(added.AfterJson!));
+            var renamed = Assert.Single(audit, row => row.EntityId == parking.Id.ToString() && row.BeforeJson is not null);
+            Assert.Equal("Parqueo", ReadAuditName(renamed.BeforeJson!));
+            Assert.Equal("Estacionamiento", ReadAuditName(renamed.AfterJson!));
         }
         finally
         {
@@ -266,6 +285,12 @@ public sealed class AreaCatalogTests(BackendFixtures fixtures, ITestOutputHelper
 
     private static async Task<AreaItem[]> ListAsync(HttpClient client, string path) =>
         (await client.GetFromJsonAsync<AreaResponse>(path))!.Areas;
+
+    private static string? ReadAuditName(string json)
+    {
+        using var data = JsonDocument.Parse(json);
+        return data.RootElement.GetProperty("name").GetString();
+    }
 
     private static async Task ResetAsync(HttpClient mock, string seed)
     {
