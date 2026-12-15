@@ -1,6 +1,7 @@
 using AccessQr.Notifications.Domain;
 using AccessQr.SharedKernel.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace AccessQr.Notifications.Persistence;
 
@@ -17,13 +18,15 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
     {
         base.OnModelCreating(modelBuilder);
 
+        var typeCode = new ValueConverter<NotificationType, string>(
+            type => NotificationTypeCode.For(type), code => NotificationTypeCode.Parse(code));
         var template = modelBuilder.Entity<NotificationTemplate>();
-        template.Property(item => item.Type).HasConversion<string>().HasMaxLength(64);
+        template.Property(item => item.Type).HasConversion(typeCode).HasMaxLength(64);
         template.Property(item => item.Author).HasMaxLength(256);
         template.HasIndex(item => new { item.Type, item.Version }).IsUnique();
 
         var notification = modelBuilder.Entity<Notification>();
-        notification.Property(item => item.Type).HasConversion<string>().HasMaxLength(64);
+        notification.Property(item => item.Type).HasConversion(typeCode).HasMaxLength(64);
         notification.Property(item => item.Status).HasConversion<string>().HasMaxLength(24);
         notification.Property(item => item.Recipient).HasMaxLength(256);
         notification.Property(item => item.ProtectedData);
@@ -32,11 +35,13 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         notification.Property(item => item.CorrelationId).HasMaxLength(128);
         notification.Property(item => item.IpAddress).HasMaxLength(45);
         notification.Property(item => item.Reason).HasMaxLength(64);
+        notification.Property(item => item.IdempotencyKey).HasMaxLength(128);
+        notification.HasIndex(item => item.IdempotencyKey).IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL");
         notification.HasOne<NotificationTemplate>().WithMany().HasForeignKey(item => item.TemplateId)
             .OnDelete(DeleteBehavior.Restrict);
 
         var attempt = modelBuilder.Entity<NotificationAttempt>();
-        attempt.Property(item => item.Type).HasConversion<string>().HasMaxLength(64);
+        attempt.Property(item => item.Type).HasConversion(typeCode).HasMaxLength(64);
         attempt.Property(item => item.Recipient).HasMaxLength(256);
         attempt.Property(item => item.Trigger).HasMaxLength(128);
         attempt.Property(item => item.Error).HasMaxLength(64);

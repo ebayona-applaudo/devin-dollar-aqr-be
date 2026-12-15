@@ -29,7 +29,7 @@ public sealed class NotificationOptions
 
     internal string BaseUrl(NotificationType type) => type switch
     {
-        NotificationType.BuildingAdministratorInvitation or NotificationType.BUILDING_ADMIN_DISABLED_AD
+        NotificationType.BUILDING_ADMIN_DISABLED_AD
         or NotificationType.BUILDING_ADMIN_PRINCIPAL_MISSING or NotificationType.APPROVER_DISABLED_AD
         or NotificationType.HikCentralProfileMonitoringResult => BackofficeBaseUrl,
         _ => WebAppBaseUrl
