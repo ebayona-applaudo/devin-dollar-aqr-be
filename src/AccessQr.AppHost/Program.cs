@@ -22,6 +22,8 @@ var keycloakRoot = Path.Combine(backendRoot, "keycloak");
 const string keycloakBrowserUrl = "http://localhost:8080";
 const string backofficeUrl = "http://localhost:5173";
 const string webAppUrl = "http://localhost:5174";
+var backendClientSecret = AddSecret("keycloak-backend-client-secret",
+    new GenerateParameterDefault { MinLength = 32, Special = false });
 var keycloak = builder.AddKeycloak("keycloak", new Uri(keycloakBrowserUrl).Port)
     .WithRealmImport(Path.Combine(keycloakRoot, "realms"))
     .WithEnabledFeatures("scripts")
@@ -36,6 +38,7 @@ var keycloak = builder.AddKeycloak("keycloak", new Uri(keycloakBrowserUrl).Port)
     .WithEnvironment("ACCESSQR_MICROSOFT_BACKCHANNEL_URL", "http://localhost:8080")
     .WithEnvironment("ACCESSQR_MICROSOFT_CLIENT_SECRET", AddSecret("keycloak-microsoft-client-secret",
         new GenerateParameterDefault { MinLength = 32, Special = false }))
+    .WithEnvironment("ACCESSQR_BACKEND_CLIENT_SECRET", backendClientSecret)
     .WithEnvironment("ACCESSQR_MICROSOFT_USER_PASSWORD", AddSecret("microsoft-user-password", new TestUserPasswordDefault()))
     .WithEnvironment("ACCESSQR_TENANT_ADMIN_PASSWORD", AddSecret("tenant-admin-password", new TestUserPasswordDefault()))
     .WithEnvironment("ACCESSQR_EXT_HOST_PASSWORD", AddSecret("ext-host-password", new TestUserPasswordDefault()))
@@ -58,6 +61,7 @@ var api = builder.AddProject<Projects.AccessQr_Api>("api")
     .WithEnvironment("Email__WebAppBaseUrl", webAppUrl)
     .WaitFor(mailpit)
     .WithEnvironment("Auth__Authority", ReferenceExpression.Create($"{keycloakUrl}/realms/accessqr"))
+    .WithEnvironment("Keycloak__BackendClientSecret", backendClientSecret)
     .WaitFor(keycloak)
     .WithHttpHealthCheck("/health");
 

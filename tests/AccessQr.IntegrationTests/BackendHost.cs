@@ -76,9 +76,16 @@ internal static class BackendHost
             await app.StartAsync();
             return app;
         }
-        catch
+        catch (Exception ex)
         {
-            await app.DisposeAsync();
+            try
+            {
+                await app.DisposeAsync();
+            }
+            catch (Exception disposeEx)
+            {
+                throw new AggregateException(ex, disposeEx);
+            }
             throw;
         }
     }

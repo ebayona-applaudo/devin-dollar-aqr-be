@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace AccessQr.Notifications.Persistence.Migrations
 {
     [DbContext(typeof(NotificationsDbContext))]
-    [Migration("20261215002352_AddPasswordEmailNotifications")]
-    partial class AddPasswordEmailNotifications
+    [Migration("20261215002209_AddRequestResolutionEmails")]
+    partial class AddRequestResolutionEmails
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -66,6 +66,12 @@ namespace AccessQr.Notifications.Persistence.Migrations
                     b.Property<string>("Recipient")
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<Guid?>("RequesterUserId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<Guid?>("ResolvedRequestId")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<DateTimeOffset?>("SendingStartedAt")
                         .HasColumnType("datetimeoffset");

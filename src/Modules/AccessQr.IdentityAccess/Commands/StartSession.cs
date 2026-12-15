@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AccessQr.IdentityAccess.Domain;
+using AccessQr.IdentityAccess.Permissions;
 using AccessQr.IdentityAccess.Persistence;
 using AccessQr.IdentityAccess.Roles;
 using AccessQr.SharedKernel.Audit;
@@ -21,7 +22,7 @@ public sealed record SessionIdentity(
     IReadOnlyList<string>? Audiences = null,
     string? IdentityProvider = null);
 
-public sealed record SessionRequest(string? IpAddress, string CorrelationId);
+public sealed record SessionRequest(string? IpAddress, string CorrelationId, string? UserAgent = null);
 
 public sealed record SessionUser(Guid Id, string Email, string GivenName, string Surname);
 
@@ -29,6 +30,7 @@ public sealed class StartSession(
     IdentityAccessDbContext db,
     IAuditWriter audit,
     ILoginRecordWriter loginRecords,
+    GetEffectivePermissions effectivePermissions,
     LoginPlatformResolver platformResolver,
     IWebAppRoleResolver webAppRoles,
     IUtcClock clock,
@@ -103,6 +105,7 @@ public sealed class StartSession(
 
             IReadOnlyList<string> roles;
             string company;
+            var result = LoginResults.Success;
             if (string.Equals(platform, LoginPlatforms.WebApp, StringComparison.Ordinal))
             {
                 var resolution = await webAppRoles.ResolveAsync(user.Id, cancellationToken);
@@ -116,6 +119,10 @@ public sealed class StartSession(
             }
             else
             {
+                var snapshot = await effectivePermissions.HandleAsync(identity.Subject, identity.Email, cancellationToken);
+                if (snapshot.Permissions.Count == 0)
+                    result = LoginResults.NoPermissions;
+
                 var roleIds = user.Roles.Select(link => link.RoleId).ToArray();
                 roles = roleIds.Length == 0
                     ? []
@@ -138,7 +145,8 @@ public sealed class StartSession(
                 company,
                 signedInAt,
                 ipAddress,
-                LoginResults.Success);
+                result,
+                LoginUserAgents.Normalize(request.UserAgent));
 
             await loginRecords.RecordAsync(entry, cancellationToken);
         }

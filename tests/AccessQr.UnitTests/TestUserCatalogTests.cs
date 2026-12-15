@@ -33,7 +33,9 @@ public sealed partial class TestUserCatalogTests
     [Fact]
     public void External_users_are_local_accounts_of_accessqr_with_a_preset_one_time_code_and_seed_rows()
     {
-        var local = Read("keycloak/realms/accessqr-realm.json").GetProperty("users").EnumerateArray().ToList();
+        var local = Read("keycloak/realms/accessqr-realm.json").GetProperty("users").EnumerateArray()
+            .Where(u => !u.TryGetProperty("serviceAccountClientId", out _))
+            .ToList();
         var seed = IdentitySeed.Load(Path.Combine(Root, "seed/accessqr-seed.json"));
 
         Assert.Equal(["ext.host@example.com", "tenant.admin@example.com"],
@@ -110,7 +112,9 @@ public sealed partial class TestUserCatalogTests
     {
         foreach (var user in realm.GetProperty("users").EnumerateArray())
         {
-            foreach (var credential in user.GetProperty("credentials").EnumerateArray())
+            if (!user.TryGetProperty("credentials", out var credentials))
+                continue;
+            foreach (var credential in credentials.EnumerateArray())
                 yield return credential.GetProperty(credential.TryGetProperty("value", out _) ? "value" : "secretData").GetString()!;
         }
 
