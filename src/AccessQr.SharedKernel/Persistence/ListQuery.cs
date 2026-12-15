@@ -87,11 +87,16 @@ public static class ListQuery
         if (offset >= total)
             return (pagination, []);
 
-        var ordered = sorts[page.SortBy ?? defaultSort](source,
-            page.SortBy is null ? defaultDescending : page.Descending);
-        var items = await ordered.ThenBy(id).Skip((int)offset).Take(page.PageSize).ToArrayAsync(cancellationToken);
+        var items = await Order(source, page, sorts, defaultSort, defaultDescending, id)
+            .Skip((int)offset).Take(page.PageSize).ToArrayAsync(cancellationToken);
         return (pagination, items);
     }
+
+    public static IOrderedQueryable<T> Order<T>(IQueryable<T> source, ListPage page,
+        IReadOnlyDictionary<string, Func<IQueryable<T>, bool, IOrderedQueryable<T>>> sorts,
+        string defaultSort, bool defaultDescending, Expression<Func<T, Guid>> id) =>
+        sorts[page.SortBy ?? defaultSort](source, page.SortBy is null ? defaultDescending : page.Descending)
+            .ThenBy(id);
 
     private static Expression<Func<T, TResult>> Compose<T, TValue, TResult>(
         Expression<Func<T, TValue>> selector, Expression<Func<TValue, TResult>> expression) =>

@@ -4,11 +4,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AccessQr.Catalogs.Queries;
 
-public sealed record VisitFormResult(int Version, DateTimeOffset UpdatedAt, VisitFormSection[] Sections,
-    VisitFormRejectionReason[] RejectionReasons)
+public sealed record VisitFormResult(int Version, DateTimeOffset UpdatedAt, int MaxVisitorsPerRequest,
+    VisitFormSection[] Sections, VisitFormRejectionReason[] RejectionReasons)
 {
     internal static VisitFormResult From(VisitFormConfiguration configuration, IEnumerable<RejectionReason> reasons) =>
-        new(configuration.Version, configuration.UpdatedAt,
+        new(configuration.Version, configuration.UpdatedAt, configuration.MaxVisitorsPerRequest,
             configuration.Fields.GroupBy(field => field.Section).OrderBy(section => section.Key, StringComparer.Ordinal)
                 .Select(section => new VisitFormSection(section.Key, section.OrderBy(field => field.Order)
                     .Select(field => new VisitFormFieldResult(field.Id, field.Key, field.Name, field.Predefined,

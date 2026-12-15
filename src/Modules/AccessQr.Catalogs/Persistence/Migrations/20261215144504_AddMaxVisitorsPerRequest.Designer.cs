@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace AccessQr.Catalogs.Persistence.Migrations
 {
     [DbContext(typeof(CatalogsDbContext))]
-    [Migration("20261215144452_AddRejectionReasons")]
-    partial class AddRejectionReasons
+    [Migration("20261215144504_AddMaxVisitorsPerRequest")]
+    partial class AddMaxVisitorsPerRequest
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -27,42 +27,15 @@ namespace AccessQr.Catalogs.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
-            modelBuilder.Entity("AccessQr.Catalogs.Domain.RejectionReason", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uniqueidentifier");
-
-                    b.Property<bool>("Active")
-                        .HasColumnType("bit");
-
-                    b.Property<string>("Code")
-                        .IsRequired()
-                        .HasMaxLength(100)
-                        .HasColumnType("nvarchar(100)");
-
-                    b.Property<string>("Name")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("nvarchar(200)");
-
-                    b.Property<int>("Order")
-                        .HasColumnType("int");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("Code")
-                        .IsUnique();
-
-                    b.HasIndex("Order")
-                        .IsUnique();
-
-                    b.ToTable("RejectionReasons", "catalogs");
-                });
-
             modelBuilder.Entity("AccessQr.Catalogs.Domain.VisitFormConfiguration", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<int>("MaxVisitorsPerRequest")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasDefaultValue(10);
 
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("datetimeoffset");

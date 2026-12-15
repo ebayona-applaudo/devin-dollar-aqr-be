@@ -31,6 +31,8 @@ public sealed class ApiErrorMiddleware(RequestDelegate next, ILogger<ApiErrorMid
                 ResourceNotFoundException => (StatusCodes.Status404NotFound, null),
                 StateConflictException => (StatusCodes.Status409Conflict, null),
                 ForbiddenException or BackofficePermissionDeniedException => (StatusCodes.Status403Forbidden, null),
+                ExportTooLargeException => (StatusCodes.Status422UnprocessableEntity, "EXPORT_TOO_LARGE"),
+                ExportTimeoutException => (StatusCodes.Status504GatewayTimeout, "EXPORT_TIMEOUT"),
                 ServiceUnavailableException unavailable => (StatusCodes.Status503ServiceUnavailable, unavailable.Code),
                 _ => (StatusCodes.Status500InternalServerError, (string?)null)
             };

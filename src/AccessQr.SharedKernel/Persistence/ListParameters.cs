@@ -39,6 +39,15 @@ public sealed class ListParameters(IEnumerable<KeyValuePair<string, string[]>> v
         return page;
     }
 
+    public ListPage ReadSort(IEnumerable<string> sortKeys)
+    {
+        var sort = new ListPage(SortBy: Text("sortBy"), Descending: FixedValue("sortOrder", "asc", "desc") == "desc");
+        var validation = new ListPageValidator(sortKeys).Validate(sort);
+        if (!validation.IsValid)
+            throw new ListValidationException(validation.Errors);
+        return sort;
+    }
+
     public string? Text(string field)
     {
         if (!_values.TryGetValue(field, out var values))
