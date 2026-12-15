@@ -3,6 +3,7 @@ using AccessQr.Api.Authentication;
 using AccessQr.Api.Configuration;
 using AccessQr.Api.Errors;
 using AccessQr.Api.HikCentral;
+using AccessQr.Api.History;
 using AccessQr.Api.Options;
 using AccessQr.Audit.Commands;
 using AccessQr.CorporateDirectory;
@@ -53,6 +54,7 @@ public partial class Program
         app.MapUserEndpoints();
         app.MapVisitFormEndpoints();
         app.MapHikCentralProfileEndpoints();
+        app.MapLoginHistoryEndpoints();
         app.MapBuildingEndpoints();
         app.MapOptionListEndpoints();
         return app;

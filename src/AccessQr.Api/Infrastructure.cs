@@ -85,6 +85,7 @@ public static class Infrastructure
         builder.Services.AddSingleton<LoginPlatformResolver>();
         builder.Services.TryAddScoped<IWebAppRoleResolver, EmptyWebAppRoleResolver>();
         builder.Services.AddScoped<ILoginHistoryUserLookup, LoginHistoryUserLookup>();
+        builder.Services.AddScoped<ILoginHistoryRoleNames, LoginHistoryRoleNames>();
         builder.Services.AddScoped<ILoginEventUserLookup, LoginEventUserLookup>();
         builder.Services.AddScoped<ILoginRecordWriter, LoginRecordWriter>();
         builder.Services.AddOptions<KeycloakEventsOptions>()
