@@ -3,6 +3,7 @@ using AccessQr.Api.Authentication;
 using AccessQr.Api.Configuration;
 using AccessQr.Api.Errors;
 using AccessQr.Api.HikCentral;
+using AccessQr.Api.History;
 using AccessQr.Audit.Commands;
 using AccessQr.CorporateDirectory;
 using AccessQr.IdentityAccess.Endpoints;
@@ -47,6 +48,7 @@ public partial class Program
         app.MapPermissionEndpoints();
         app.MapRoleEndpoints();
         app.MapVisitFormEndpoints();
+        app.MapLoginHistoryEndpoints();
         return app;
     }
 }
