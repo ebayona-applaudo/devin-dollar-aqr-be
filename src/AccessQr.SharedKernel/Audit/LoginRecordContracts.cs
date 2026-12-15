@@ -53,7 +53,7 @@ public sealed record LoginRecordEntry(
     string UserAgent = LoginUserAgents.MissingHeader,
     string? KeycloakEventId = null);
 
-public sealed record LoginEventUserMatch(Guid UserId, string Company);
+public sealed record LoginEventUserMatch(Guid UserId, string Company, string Email);
 
 public interface ILoginEventUserLookup
 {

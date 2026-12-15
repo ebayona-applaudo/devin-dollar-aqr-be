@@ -10,6 +10,7 @@ public sealed class BackofficePermissionInventoryTests
     {
         [("POST", "/api/v1/auth/session")] = "Authenticated session bootstrap before permissions load.",
         [("GET", "/api/v1/me/permissions")] = "Authenticated lookup of the caller's own permissions.",
+        [("GET", "/api/v1/options/{key}")] = "Fixed-value option lists are not data and are open to any signed-in user of either application.",
         [("*", "/health")] = "Infrastructure readiness check.",
         [("*", "/alive")] = "Infrastructure liveness check."
     };

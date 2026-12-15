@@ -141,6 +141,10 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures)
         var userId = await FindKeycloakUserIdAsync(admin, email);
         var eventsPath = $"accessqr/events?type=LOGIN_ERROR&client={KeycloakFixture.WebAppClient}&user={userId}";
         var before = await admin.GetFromJsonAsync<JsonElement[]>(eventsPath);
+        await using var scope = app.Services.CreateAsyncScope();
+        var identity = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        Assert.Null(await identity.Users.Where(user => user.Email == email)
+            .Select(user => user.KeycloakId).SingleAsync());
 
         var attempt = await Keycloak.SignInWithWrongWebAppOtpAsync(email, Keycloak.ExtHostPassword);
         Assert.Null(attempt.AccessToken);
@@ -150,14 +154,15 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures)
         var @event = Assert.Single(after!, entry => !before!.Any(existing =>
             existing.GetProperty("id").GetString() == entry.GetProperty("id").GetString()));
         Assert.Equal("invalid_user_credentials", @event.GetProperty("error").GetString());
+        Assert.False(@event.GetProperty("details").TryGetProperty("username", out _));
         var id = @event.GetProperty("id").GetString();
         await InvokeSyncAsync(app);
         await InvokeSyncAsync(app);
-        await using var scope = app.Services.CreateAsyncScope();
         var record = await scope.ServiceProvider.GetRequiredService<AuditDbContext>().LoginRecords
             .AsNoTracking().SingleAsync(entry => entry.KeycloakEventId == id);
         Assert.Equal(LoginResults.InvalidCredentials, record.Result);
         Assert.Equal(AuthenticationMethods.ExternalCredentials, record.AuthenticationMethod);
+        Assert.Equal(email, record.Email);
     }
 
     [Fact]
@@ -340,6 +345,7 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures)
         var roles = clientRoles.GetProperty("realm-management").EnumerateArray()
             .Select(r => r.GetString()!).ToArray();
         Assert.Contains("view-events", roles);
+        Assert.Contains("view-users", roles);
         var allowedRoles = new HashSet<string>(["view-events", "manage-users", "view-users"], StringComparer.Ordinal);
         Assert.All(roles, role => Assert.Contains(role, allowedRoles));
     }
