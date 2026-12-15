@@ -182,13 +182,18 @@ public static class KeycloakLoginEventMapper
             : string.Empty;
         var username = Truncate(rawUsername, MaxEmailLength);
 
+        var isCredentialError = string.Equals(ev.Error, "user_not_found", StringComparison.Ordinal)
+            || string.Equals(ev.Error, "invalid_user_credentials", StringComparison.Ordinal)
+            || string.Equals(ev.Error, "missing_username", StringComparison.Ordinal);
+
         string? result;
         if (string.IsNullOrWhiteSpace(username))
         {
+            if (!isCredentialError)
+                return null;
             result = LoginResults.FailedEmptyField;
         }
-        else if (string.Equals(ev.Error, "user_not_found", StringComparison.Ordinal)
-            || string.Equals(ev.Error, "invalid_user_credentials", StringComparison.Ordinal))
+        else if (isCredentialError)
         {
             result = LoginResults.InvalidCredentials;
         }

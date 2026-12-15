@@ -147,6 +147,10 @@ public sealed class LoginRecordUnitTests
             "ev-6", time, "LOGIN", "accessqr-webapp", "kc-1", "198.51.100.5", null, null));
         Assert.Null(loginSuccess);
 
+        var expiredSession = KeycloakLoginEventMapper.Map(new KeycloakAdminEvent(
+            "ev-expired", time, "LOGIN_ERROR", "accessqr-webapp", null, "198.51.100.4", "expired_code", null));
+        Assert.Null(expiredSession);
+
         var oversized = KeycloakLoginEventMapper.Map(new KeycloakAdminEvent(
             null, time, "LOGIN_ERROR", "accessqr-webapp", null, new string('9', 90), "user_not_found",
             new Dictionary<string, string> { ["username"] = new string('x', 400) + "@example.com" }));
