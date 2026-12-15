@@ -20,7 +20,8 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
         building.Property<long>("CodeNumber").HasComputedColumnSql("CONVERT(bigint, SUBSTRING([Code], 4, 29))", stored: true);
         building.Property(row => row.Name).HasMaxLength(100);
         building.Property(row => row.Address).HasMaxLength(200);
-        building.Property(row => row.Status).HasConversion<string>().HasMaxLength(8);
+        building.Property(row => row.Status).HasConversion<string>().HasMaxLength(8).IsConcurrencyToken();
+        building.Property(row => row.ArchivedAt).IsConcurrencyToken();
         building.Property(row => row.ActiveTenantCount).HasDefaultValue(0);
         building.HasIndex(row => row.Code).IsUnique();
         building.HasIndex(row => new { row.ArchivedAt, row.Status, row.Name });
