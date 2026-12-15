@@ -24,6 +24,23 @@ namespace AccessQr.Audit.Persistence.Migrations
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
 
+            modelBuilder.Entity("AccessQr.Audit.Domain.KeycloakEventCursor", b =>
+                {
+                    b.Property<string>("ClientId")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
+                    b.Property<long>("LastEventTimeMs")
+                        .HasColumnType("bigint");
+
+                    b.Property<DateTimeOffset>("UpdatedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.HasKey("ClientId");
+
+                    b.ToTable("KeycloakEventCursors", "audit");
+                });
+
             modelBuilder.Entity("AccessQr.Audit.Domain.LoginRecord", b =>
                 {
                     b.Property<Guid>("Id")
@@ -54,6 +71,10 @@ namespace AccessQr.Audit.Persistence.Migrations
                         .HasMaxLength(45)
                         .HasColumnType("nvarchar(45)");
 
+                    b.Property<string>("KeycloakEventId")
+                        .HasMaxLength(128)
+                        .HasColumnType("nvarchar(128)");
+
                     b.Property<DateTimeOffset>("OccurredAtUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -76,10 +97,21 @@ namespace AccessQr.Audit.Persistence.Migrations
                         .HasMaxLength(128)
                         .HasColumnType("nvarchar(128)");
 
-                    b.Property<Guid>("UserId")
+                    b.Property<string>("UserAgent")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(512)
+                        .HasColumnType("nvarchar(512)")
+                        .HasDefaultValue("unknown");
+
+                    b.Property<Guid?>("UserId")
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("KeycloakEventId")
+                        .IsUnique()
+                        .HasFilter("[KeycloakEventId] IS NOT NULL");
 
                     b.HasIndex("OccurredAtUtc");
 

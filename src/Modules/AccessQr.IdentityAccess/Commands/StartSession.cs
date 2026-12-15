@@ -22,7 +22,7 @@ public sealed record SessionIdentity(
     IReadOnlyList<string>? Audiences = null,
     string? IdentityProvider = null);
 
-public sealed record SessionRequest(string? IpAddress, string CorrelationId);
+public sealed record SessionRequest(string? IpAddress, string CorrelationId, string? UserAgent = null);
 
 public sealed record SessionUser(Guid Id, string Email, string GivenName, string Surname);
 
@@ -145,7 +145,8 @@ public sealed class StartSession(
                 company,
                 signedInAt,
                 ipAddress,
-                result);
+                result,
+                LoginUserAgents.Normalize(request.UserAgent));
 
             await loginRecords.RecordAsync(entry, cancellationToken);
         }

@@ -18,12 +18,30 @@ public static class LoginResults
 {
     public const string Success = "Exitoso";
     public const string NoPermissions = "Sin permisos";
+    public const string FailedEmptyField = "Fallido - Campo vacío";
+    public const string InvalidCredentials = "Credenciales inválidas";
+    public const string AccountDisabled = "Cuenta deshabilitada";
+}
+
+public static class LoginUserAgents
+{
+    public const string MissingHeader = "unknown";
+    public const string KeycloakEvent = "Desconocido";
+    public const int MaxLength = 512;
+
+    public static string Normalize(string? value, string fallback = MissingHeader)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+            return fallback;
+        var trimmed = value.Trim();
+        return trimmed.Length <= MaxLength ? trimmed : trimmed[..MaxLength];
+    }
 }
 
 public sealed record LoginRecordEntry(
     string? SessionId,
     string ClientId,
-    Guid UserId,
+    Guid? UserId,
     string Email,
     IReadOnlyList<string> Roles,
     string Platform,
@@ -31,7 +49,19 @@ public sealed record LoginRecordEntry(
     string Company,
     DateTimeOffset OccurredAtUtc,
     string IpAddress,
-    string Result);
+    string Result,
+    string UserAgent = LoginUserAgents.MissingHeader,
+    string? KeycloakEventId = null);
+
+public sealed record LoginEventUserMatch(Guid UserId, string Company);
+
+public interface ILoginEventUserLookup
+{
+    Task<LoginEventUserMatch?> FindAsync(
+        string? keycloakUserId,
+        string? email,
+        CancellationToken cancellationToken = default);
+}
 
 public interface ILoginRecordWriter
 {

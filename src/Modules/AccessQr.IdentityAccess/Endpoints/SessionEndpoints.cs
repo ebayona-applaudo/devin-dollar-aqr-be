@@ -23,7 +23,10 @@ public static class SessionEndpoints
                     context.User.FindFirstValue("azp"),
                     audiences,
                     context.User.FindFirstValue("identity_provider"));
-                var request = new SessionRequest(ResolveIpAddress(context), context.TraceIdentifier);
+                var request = new SessionRequest(
+                    ResolveIpAddress(context),
+                    context.TraceIdentifier,
+                    context.Request.Headers.UserAgent.ToString());
                 return TypedResults.Ok(await command.HandleAsync(identity, request, cancellationToken));
             })
             .RequireAuthorization();
