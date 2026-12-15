@@ -49,6 +49,7 @@ public partial class Program
         app.MapSessionEndpoints();
         app.MapPermissionEndpoints();
         app.MapRoleEndpoints();
+        app.MapUserEndpoints();
         app.MapVisitFormEndpoints();
         app.MapOptionListEndpoints();
         return app;
