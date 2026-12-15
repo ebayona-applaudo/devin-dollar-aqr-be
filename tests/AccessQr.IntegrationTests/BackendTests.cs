@@ -134,7 +134,7 @@ public sealed class BackendTests(BackendFixtures sql)
         var seededUserCodes = await scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>().Users
             .CountAsync(user => user.BusinessCode != null);
 
-        for (var number = 1; number <= 5; number++)
+        for (var number = 3; number <= 5; number++)
             Assert.Equal($"ED-{number:D3}", await codes.NextAsync(BusinessCodeKind.Building));
 
         Assert.Equal("ANF-001", await codes.NextAsync(BusinessCodeKind.ExternalHost));

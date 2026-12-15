@@ -53,6 +53,7 @@ public partial class Program
         app.MapUserEndpoints();
         app.MapVisitFormEndpoints();
         app.MapHikCentralProfileEndpoints();
+        app.MapBuildingEndpoints();
         app.MapOptionListEndpoints();
         return app;
     }

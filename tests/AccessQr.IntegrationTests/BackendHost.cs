@@ -79,6 +79,7 @@ internal static class BackendHost
             app.MapPermissionEndpoints();
             app.MapVisitFormEndpoints();
             app.MapHikCentralProfileEndpoints();
+            app.MapBuildingEndpoints();
             app.MapGet("/throw", () => ThrowUnexpectedException());
             app.MapGet("/test/user-time-offset", (UserTimeOffset offset) => offset.Hours);
             mapEndpoints?.Invoke(app);

@@ -17,7 +17,8 @@ public sealed class LoginRecord : Entity, IAppendOnlyRecord
         Guard.Against.Null(entry.Email);
         Guard.Against.NullOrWhiteSpace(entry.Platform);
         Guard.Against.NullOrWhiteSpace(entry.AuthenticationMethod);
-        Guard.Against.NullOrWhiteSpace(entry.IpAddress);
+        if (entry.Result != LoginResults.Unlocked)
+            Guard.Against.NullOrWhiteSpace(entry.IpAddress);
         Guard.Against.NullOrWhiteSpace(entry.Result);
 
         SessionId = string.IsNullOrWhiteSpace(entry.SessionId) ? null : entry.SessionId.Trim();
@@ -33,6 +34,8 @@ public sealed class LoginRecord : Entity, IAppendOnlyRecord
         Result = entry.Result;
         UserAgent = LoginUserAgents.Normalize(entry.UserAgent);
         KeycloakEventId = string.IsNullOrWhiteSpace(entry.KeycloakEventId) ? null : entry.KeycloakEventId.Trim();
+        FailedAttempts = entry.FailedAttempts;
+        UnlockCause = entry.UnlockCause;
     }
 
     public string? SessionId { get; private set; }
@@ -44,10 +47,12 @@ public sealed class LoginRecord : Entity, IAppendOnlyRecord
     public string AuthenticationMethod { get; private set; } = string.Empty;
     public string Company { get; private set; } = string.Empty;
     public DateTimeOffset OccurredAtUtc { get; private set; }
-    public string IpAddress { get; private set; } = string.Empty;
+    public string? IpAddress { get; private set; }
     public string Result { get; private set; } = string.Empty;
     public string UserAgent { get; private set; } = LoginUserAgents.MissingHeader;
     public string? KeycloakEventId { get; private set; }
+    public int? FailedAttempts { get; private set; }
+    public string? UnlockCause { get; private set; }
 
     public IReadOnlyList<string> GetRoles() =>
         JsonSerializer.Deserialize<string[]>(RolesJson) ?? [];

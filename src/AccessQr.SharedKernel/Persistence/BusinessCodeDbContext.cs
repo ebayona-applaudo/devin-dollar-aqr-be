@@ -11,7 +11,12 @@ public sealed class BusinessCodeDbContext(DbContextOptions<BusinessCodeDbContext
         foreach (var kind in Enum.GetValues<BusinessCodeKind>())
         {
             modelBuilder.HasSequence<long>(kind.ToString(), Schema)
-                .StartsAt(kind == BusinessCodeKind.BackofficeUser ? 1001 : 1);
+                .StartsAt(kind switch
+                {
+                    BusinessCodeKind.BackofficeUser => 1001,
+                    BusinessCodeKind.Building => 3,
+                    _ => 1
+                });
         }
     }
 }

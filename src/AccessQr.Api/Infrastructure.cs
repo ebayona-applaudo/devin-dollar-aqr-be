@@ -95,6 +95,9 @@ public static class Infrastructure
                 var interval = builder.Configuration.GetValue<TimeSpan?>("Auth:KeycloakEventsInterval");
                 if (interval is { } configured && configured > TimeSpan.Zero)
                     options.Interval = configured;
+                var lockoutDuration = builder.Configuration.GetValue<TimeSpan?>("Auth:LockoutDuration");
+                if (lockoutDuration is { } duration && duration > TimeSpan.Zero)
+                    options.LockoutDuration = duration;
                 options.MessagingConnectionString = connectionString;
             });
         builder.Services.AddHttpClient<IKeycloakEventsClient, KeycloakEventsClient>(client =>
@@ -208,6 +211,9 @@ public static class Infrastructure
         await using var scope = services.CreateAsyncScope();
         await seed.ApplyAsync(scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>(),
             scope.ServiceProvider.GetRequiredService<IBusinessCodeGenerator>(),
+            scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
+            scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
+        await BuildingSeed.ApplyAsync(scope.ServiceProvider.GetRequiredService<CatalogsDbContext>(),
             scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
     }
