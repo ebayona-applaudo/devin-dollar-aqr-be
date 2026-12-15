@@ -56,6 +56,7 @@ public partial class Program
         app.MapUserEndpoints();
         app.MapVisitFormEndpoints();
         app.MapHikCentralProfileEndpoints();
+        app.MapAreaEndpoints();
         app.MapLoginHistoryEndpoints();
         app.MapBuildingEndpoints();
         app.MapOptionListEndpoints();

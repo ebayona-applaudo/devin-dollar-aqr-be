@@ -1,0 +1,134 @@
+[
+  {
+    "id": 1,
+    "type": 2,
+    "name": "Pluma",
+    "description": "Acceso vehicular general",
+    "isDefault": 0,
+    "timeSchedule": {
+      "indexCode": "1",
+      "name": "Todos los días: 00:00 - 23:59"
+    },
+    "elementList": [
+      {
+        "ID": "1",
+        "BaseInfo": {
+          "ElementType": 6,
+          "Name": "Door 1",
+          "AreaName": "Area 1",
+          "AreaID": 1
+        }
+      }
+    ]
+  },
+  {
+    "id": 2,
+    "type": 2,
+    "name": "Molinete",
+    "description": "Acceso peatonal general",
+    "isDefault": 0,
+    "timeSchedule": {
+      "indexCode": "1",
+      "name": "Todos los días: 00:00 - 23:59"
+    },
+    "elementList": [
+      {
+        "ID": "2",
+        "BaseInfo": {
+          "ElementType": 6,
+          "Name": "Door 2",
+          "AreaName": "Area 1",
+          "AreaID": 1
+        }
+      }
+    ]
+  },
+  {
+    "id": 3,
+    "type": 2,
+    "name": "Visitantes_SalaReuniones",
+    "description": "",
+    "isDefault": 0,
+    "timeSchedule": {
+      "indexCode": "2",
+      "name": "Lunes a Viernes: 08:00 - 18:00"
+    },
+    "elementList": [
+      {
+        "ID": "3",
+        "BaseInfo": {
+          "ElementType": 6,
+          "Name": "Door 3",
+          "AreaName": "Area 1",
+          "AreaID": 1
+        }
+      }
+    ]
+  },
+  {
+    "id": 4,
+    "type": 2,
+    "name": "Visitantes_Showroom_Nuevo",
+    "description": "",
+    "isDefault": 0,
+    "timeSchedule": {
+      "indexCode": "2",
+      "name": "Lunes a Viernes: 08:00 - 18:00"
+    },
+    "elementList": [
+      {
+        "ID": "4",
+        "BaseInfo": {
+          "ElementType": 6,
+          "Name": "Door 4",
+          "AreaName": "Area 1",
+          "AreaID": 1
+        }
+      }
+    ]
+  },
+  {
+    "id": 5,
+    "type": 2,
+    "name": "Visitantes_SalaConferencias",
+    "description": "",
+    "isDefault": 0,
+    "timeSchedule": {
+      "indexCode": "1",
+      "name": ""
+    },
+    "elementList": [
+      {
+        "ID": "5",
+        "BaseInfo": {
+          "ElementType": 6,
+          "Name": "Door 5",
+          "AreaName": "Area 1",
+          "AreaID": 1
+        }
+      }
+    ]
+  },
+  {
+    "id": 6,
+    "type": 1,
+    "name": "Control de acceso",
+    "description": "",
+    "isDefault": 0,
+    "timeSchedule": {
+      "indexCode": "1",
+      "name": "Todos los días: 00:00 - 23:59"
+    },
+    "elementList": [
+      {
+        "ID": "6",
+        "BaseInfo": {
+          "ElementType": 6,
+          "Name": "Door 6",
+          "AreaName": "Area 1",
+          "AreaID": 1
+        }
+      }
+    ]
+  }
+]
