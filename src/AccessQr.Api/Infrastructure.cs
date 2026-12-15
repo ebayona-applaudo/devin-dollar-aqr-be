@@ -212,5 +212,8 @@ public static class Infrastructure
             scope.ServiceProvider.GetRequiredService<IBusinessCodeGenerator>(),
             scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
+        await BuildingSeed.ApplyAsync(scope.ServiceProvider.GetRequiredService<CatalogsDbContext>(),
+            scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
+            scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
     }
 }
