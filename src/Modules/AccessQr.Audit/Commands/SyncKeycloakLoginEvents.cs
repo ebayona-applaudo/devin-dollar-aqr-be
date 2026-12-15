@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
@@ -55,6 +56,8 @@ public interface IKeycloakEventsClient
         IReadOnlyCollection<string> eventTypes,
         long sinceTimeMs,
         CancellationToken cancellationToken = default);
+
+    Task<string?> GetUserEmailAsync(string userId, CancellationToken cancellationToken = default);
 }
 
 public sealed class KeycloakEventsClient(
@@ -121,6 +124,27 @@ public sealed class KeycloakEventsClient(
         collected.Reverse();
         return collected.OrderBy(ev => ev.Time).ToArray();
     }
+
+    public async Task<string?> GetUserEmailAsync(string userId, CancellationToken cancellationToken = default)
+    {
+        var settings = options.Value;
+        var (baseUri, realm) = ParseAuthority(settings.Authority);
+        var token = await RequestServiceAccountTokenAsync(baseUri, realm, settings.BackendClientId,
+            settings.BackendClientSecret, cancellationToken);
+
+        var requestUri = new Uri(baseUri, $"admin/realms/{Uri.EscapeDataString(realm)}/users/{Uri.EscapeDataString(userId)}");
+        using var request = new HttpRequestMessage(HttpMethod.Get, requestUri);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await http.SendAsync(request, cancellationToken);
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            return null;
+
+        response.EnsureSuccessStatusCode();
+        var user = await response.Content.ReadFromJsonAsync<KeycloakUser>(cancellationToken);
+        return user?.Email;
+    }
+
+    private sealed record KeycloakUser(string? Email);
 
     private async Task<string> RequestServiceAccountTokenAsync(
         Uri baseUri,
@@ -236,6 +260,8 @@ public static class KeycloakLoginEventMapper
             LoginUserAgents.KeycloakEvent);
     }
 
+    internal static string NormalizeEmail(string? email) => Truncate(email?.Trim() ?? string.Empty, MaxEmailLength);
+
     private static string Truncate(string value, int maxLength) =>
         value.Length <= maxLength ? value : value[..maxLength];
 }
@@ -287,6 +313,7 @@ public static class SyncKeycloakLoginEventsHandler
                 var recentUsers = events.Where(ev => ev.Time >= replaySinceTimeMs && IsCountedFailure(ev))
                     .Select(ev => ev.UserId!).ToHashSet(StringComparer.Ordinal);
                 var userMatches = new Dictionary<string, LoginEventUserMatch>(StringComparer.Ordinal);
+                var keycloakEmails = new Dictionary<string, string?>(StringComparer.Ordinal);
 
                 long maxTimeMs = sinceTimeMs;
                 foreach (var ev in events)
@@ -325,14 +352,32 @@ public static class SyncKeycloakLoginEventsHandler
                     if (ev.UserId is null || !userMatches.TryGetValue(ev.UserId, out userMatch))
                     {
                         userMatch = await userLookup.FindAsync(ev.UserId, mapped.Email, cancellationToken);
-                        if (ev.UserId is not null && userMatch is not null)
-                            userMatches.Add(ev.UserId, userMatch);
                     }
+
+                    var email = mapped.Email.Length == 0
+                        ? KeycloakLoginEventMapper.NormalizeEmail(userMatch?.Email)
+                        : mapped.Email;
+                    if (email.Length == 0 && ev.UserId is string userId && !string.IsNullOrWhiteSpace(userId)
+                        && mapped.Result == LoginResults.InvalidCredentials)
+                    {
+                        if (!keycloakEmails.TryGetValue(userId, out var keycloakEmail))
+                        {
+                            keycloakEmail = await keycloakEvents.GetUserEmailAsync(userId, cancellationToken);
+                            keycloakEmails.Add(userId, keycloakEmail);
+                        }
+                        email = KeycloakLoginEventMapper.NormalizeEmail(keycloakEmail);
+                        if (userMatch is null && email.Length > 0)
+                            userMatch = await userLookup.FindAsync(userId, email, cancellationToken);
+                    }
+
+                    if (ev.UserId is not null && userMatch is not null)
+                        userMatches.TryAdd(ev.UserId, userMatch);
+
                     var entry = new LoginRecordEntry(
                         SessionId: null,
                         ClientId: settings.TargetClientId,
                         UserId: userMatch?.UserId,
-                        Email: mapped.Email.Length == 0 ? userMatch?.Email ?? mapped.Email : mapped.Email,
+                        Email: email,
                         Roles: [],
                         Platform: mapped.Platform,
                         AuthenticationMethod: mapped.AuthenticationMethod,

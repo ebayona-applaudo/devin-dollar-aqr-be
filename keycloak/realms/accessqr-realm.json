@@ -433,7 +433,8 @@
       "serviceAccountClientId": "accessqr-backend",
       "clientRoles": {
         "realm-management": [
-          "view-events"
+          "view-events",
+          "view-users"
         ]
       }
     }
@@ -443,7 +444,8 @@
       {
         "client": "accessqr-backend",
         "roles": [
-          "view-events"
+          "view-events",
+          "view-users"
         ]
       }
     ]
