@@ -1,6 +1,10 @@
+using System.Net;
+using System.Net.Sockets;
 using AccessQr.Notifications;
 using AccessQr.Notifications.Domain;
 using MailKit.Net.Smtp;
+using MailKit.Security;
+using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace AccessQr.UnitTests;
@@ -26,6 +30,51 @@ public sealed class NotificationRetryTests
             NotificationOptions.DefaultRetryDelays(), At);
 
         Assert.Equal(new DeliveryDecision(NotificationStatus.Undeliverable, null, false), decision);
+    }
+
+    [Fact]
+    public async Task Waiting_for_a_busy_smtp_slot_times_out_without_opening_another_connection()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        var options = new TestSmtpOptions { Value = Settings(timeoutSeconds: 30) };
+        using var sender = new SmtpNotificationSender(options, Options.Create(new NotificationOptions { MaxConcurrency = 1 }));
+
+        var first = SendAsync(cancellation.Token);
+        try
+        {
+            using var connection = await listener.AcceptTcpClientAsync(cancellation.Token);
+            options.Value = Settings(timeoutSeconds: 1);
+
+            var second = await SendAsync(CancellationToken.None).WaitAsync(cancellation.Token);
+
+            Assert.Equal(new NotificationSendOutcome(NotificationSendResult.TransientFailure, "SMTP_TIMEOUT"), second);
+            Assert.False(first.IsCompleted);
+            Assert.False(listener.Pending());
+        }
+        finally
+        {
+            await cancellation.CancelAsync();
+            await first;
+        }
+
+        Task<NotificationSendOutcome> SendAsync(CancellationToken token) =>
+            sender.SendAsync("recipient@example.test", "Asunto", "<p>Correo</p>", null, token);
+
+        SmtpOptions Settings(int timeoutSeconds) => new()
+        {
+            Host = IPAddress.Loopback.ToString(),
+            Port = ((IPEndPoint)listener.LocalEndpoint).Port,
+            SenderAddress = "sender@example.test",
+            Security = SecureSocketOptions.None,
+            TimeoutSeconds = timeoutSeconds
+        };
+    }
+
+    private sealed class TestSmtpOptions : IOptions<SmtpOptions>
+    {
+        public required SmtpOptions Value { get; set; }
     }
 
     [Theory]

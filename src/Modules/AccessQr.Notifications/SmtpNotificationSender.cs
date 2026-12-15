@@ -33,25 +33,14 @@ public sealed class SmtpNotificationSender(IOptions<SmtpOptions> configured, IOp
         }
 
         message.Body = body.ToMessageBody();
-        await _connections.WaitAsync(cancellationToken);
-        try
-        {
-            return await SendMessageAsync(options, message, cancellationToken);
-        }
-        finally
-        {
-            _connections.Release();
-        }
-    }
-
-    private static async Task<NotificationSendOutcome> SendMessageAsync(SmtpOptions options, MimeMessage message,
-        CancellationToken cancellationToken)
-    {
-        using var client = new SmtpClient();
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(options.TimeoutSeconds));
+        var acquired = false;
         try
         {
+            await _connections.WaitAsync(timeout.Token);
+            acquired = true;
+            using var client = new SmtpClient();
             await client.ConnectAsync(options.Host, options.Port, options.Security, timeout.Token);
             if (!string.IsNullOrEmpty(options.Username))
                 await client.AuthenticateAsync(options.Username, options.Password, timeout.Token);
@@ -81,6 +70,11 @@ public sealed class SmtpNotificationSender(IOptions<SmtpOptions> configured, IOp
             or MailKit.Security.SslHandshakeException or TimeoutException)
         {
             return new(NotificationSendResult.TransientFailure, "SMTP_UNAVAILABLE");
+        }
+        finally
+        {
+            if (acquired)
+                _connections.Release();
         }
     }
 
