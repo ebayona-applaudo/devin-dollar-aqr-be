@@ -34,7 +34,7 @@ internal static class MockEndpoints
             Read<ResetRequest>(request, body =>
             {
                 var seed = body.Seed ?? "default";
-                if (seed is not ("default" or "empty"))
+                if (seed is not ("default" or "empty" or "profile-sync-changes"))
                     throw Wire.NotFound();
                 store.Reset(seed);
                 return Wire.Success("");

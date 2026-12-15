@@ -141,6 +141,12 @@ public static class Infrastructure
         builder.Services.AddModuleDbContext<CatalogsDbContext>(connectionString, CatalogsDbContext.Schema);
         builder.Services.AddScoped<GetVisitFormConfiguration>();
         builder.Services.AddScoped<ListHikCentralProfiles>();
+        builder.Services.AddOptions<HikCentralProfileSyncOptions>()
+            .BindConfiguration(HikCentralProfileSyncOptions.Section)
+            .Validate(options => options.TimeLimitSeconds > 0 && options.TimeLimitSeconds <= 4_294_967
+                && options.MaxResponseBytes > 0 && options.PageSize > 0 && options.AccessLevelType > 0,
+                "HikCentral profile sync settings must be positive and the time limit must be a valid timer duration.")
+            .ValidateOnStart();
         builder.Services.AddScoped<GetActiveRejectionReasons>();
         builder.Services.AddScoped<SaveVisitFormConfiguration>();
         builder.Services.AddModuleDbContext<PeopleDbContext>(connectionString, PeopleDbContext.Schema);
