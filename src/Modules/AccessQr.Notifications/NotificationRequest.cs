@@ -19,9 +19,12 @@ public sealed class NotificationRecipient
     public static NotificationRecipient Emails(IEnumerable<string> addresses) => new(addresses.ToArray());
 }
 
+public sealed record SystemAdministratorRecipient(string Email, string GivenName);
+
 public interface ISystemAdministratorRecipients
 {
-    Task<IReadOnlyList<string>> ResolveAsync(ModuleDbContext producer, CancellationToken cancellationToken);
+    Task<IReadOnlyList<SystemAdministratorRecipient>> ResolveAsync(ModuleDbContext producer,
+        CancellationToken cancellationToken);
 }
 
 public sealed record NotificationResult(Guid Id, NotificationStatus Status, string? Reason);

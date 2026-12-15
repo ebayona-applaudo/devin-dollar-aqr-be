@@ -14,6 +14,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<NotificationAttempt> Attempts => Set<NotificationAttempt>();
     internal DbSet<EmailOutage> EmailOutages => Set<EmailOutage>();
+    internal DbSet<AdminAlertClaim> AdminAlertClaims => Set<AdminAlertClaim>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -38,6 +39,8 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         notification.Property(item => item.Reason).HasMaxLength(64);
         notification.Property(item => item.IdempotencyKey).HasMaxLength(128);
         notification.HasIndex(item => item.IdempotencyKey).IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL");
+        notification.Property(item => item.DirectoryPersonId);
+        notification.HasIndex(item => new { item.DirectoryPersonId, item.Status });
         notification.HasOne<NotificationTemplate>().WithMany().HasForeignKey(item => item.TemplateId)
             .OnDelete(DeleteBehavior.Restrict);
 
@@ -51,6 +54,9 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
             .OnDelete(DeleteBehavior.Restrict);
 
         modelBuilder.Entity<EmailOutage>().ToTable("EmailOutages");
+        var claim = modelBuilder.Entity<AdminAlertClaim>();
+        claim.HasKey(item => item.Key);
+        claim.Property(item => item.Key).HasMaxLength(160);
     }
 
     public override int SaveChanges(bool acceptAllChangesOnSuccess)

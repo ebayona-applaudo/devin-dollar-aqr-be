@@ -30,10 +30,23 @@ using Xunit.Abstractions;
 namespace AccessQr.IntegrationTests;
 
 [Collection(BackendCollection.Name)]
-public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelper output)
+public sealed partial class NotificationTests(BackendFixtures fixtures, ITestOutputHelper output)
 {
     private const string Sender = "notifications@example.test";
     private static readonly DateTimeOffset Timestamp = new(2026, 12, 10, 3, 30, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task Six_admin_alert_templates_are_seeded_as_version_one()
+    {
+        await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: Settings());
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        var templates = await db.Templates.Where(item => item.Version == 1 && item.Author == "Equipo AccessQR")
+            .ToListAsync();
+        Assert.Subset(templates.Select(item => item.Type.ToString()).ToHashSet(),
+            new HashSet<string> { "BUILDING_ADMIN_DISABLED_AD", "BUILDING_ADMIN_PRINCIPAL_MISSING", "APPROVER_DISABLED_AD",
+                "DIRECTORY_RUN_ABORTED", "QR_GENERATION_FAILED", "HIKCENTRAL_PROFILE_SYNC_RESULT" });
+    }
 
     [Theory]
     [InlineData(RequestResolutionStatus.Approved, NotificationType.REQUEST_APPROVED, "aprobada", "dc.host@dollarcity.com")]
@@ -453,7 +466,7 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
         NotificationStatus status, string reason, string action)
     {
         var settings = Settings();
-        settings["Email:EnabledTypes:QrGenerationFailed"] = enabled.ToString();
+        settings["Email:EnabledTypes:VisitorQrCode"] = enabled.ToString();
         await using var app = await BackendHost.StartAsync(fixtures.NewDatabase(), settings: settings);
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
@@ -957,13 +970,13 @@ public sealed class NotificationTests(BackendFixtures fixtures, ITestOutputHelpe
                     new("Sala", ["Fuera de horario autorizado"], null)],
             -6);
 
-    private static NotificationRequest Request(NotificationType type = NotificationType.QrGenerationFailed, int? offset = null) =>
+    private static NotificationRequest Request(NotificationType type = NotificationType.VisitorQrCode, int? offset = null) =>
         new(type, NotificationRecipient.Email(NewAddress()), JsonSerializer.SerializeToElement(new
         {
             name = "Ana", date = Timestamp, activationLink = "https://web.example.test/activate?token=not-for-history"
         }), new NotificationTrigger("operator", "test-event", "notification-test"), offset);
 
-    private static async Task SeedTemplateAsync(NotificationsDbContext db, NotificationType type = NotificationType.QrGenerationFailed,
+    private static async Task SeedTemplateAsync(NotificationsDbContext db, NotificationType type = NotificationType.VisitorQrCode,
         int version = 1)
     {
         db.Templates.Add(new NotificationTemplate(type, version, $"Visita v{version} para {{{{name}}}}",

@@ -33,11 +33,6 @@ public sealed class NotificationOptions
 
     internal bool IsEnabled(NotificationType type) => EnabledTypes.GetValueOrDefault(type, true);
 
-    internal string BaseUrl(NotificationType type) => type switch
-    {
-        NotificationType.BUILDING_ADMIN_DISABLED_AD
-        or NotificationType.BUILDING_ADMIN_PRINCIPAL_MISSING or NotificationType.APPROVER_DISABLED_AD
-        or NotificationType.HikCentralProfileMonitoringResult => BackofficeBaseUrl,
-        _ => WebAppBaseUrl
-    };
+    internal string BaseUrl(NotificationType type) =>
+        NotificationTypeCode.IsAdminRunAlert(type) ? BackofficeBaseUrl : WebAppBaseUrl;
 }
