@@ -25,6 +25,11 @@
   <data name="CONFLICT" xml:space="preserve"><value>La solicitud entra en conflicto con el estado actual.</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>Ocurrió un error inesperado.</value></data>
   <data name="REQUEST_ERROR" xml:space="preserve"><value>No se pudo procesar la solicitud.</value></data>
+  <data name="VISIT_FORM_NAME_REQUIRED" xml:space="preserve"><value>Este campo es obligatorio</value></data>
+  <data name="VISIT_FORM_NAME_TOO_LONG" xml:space="preserve"><value>El nombre no puede superar los 100 caracteres.</value></data>
+  <data name="VISIT_FORM_DUPLICATE_NAME" xml:space="preserve"><value>Ya existe un campo con este nombre</value></data>
+  <data name="VISIT_FORM_TYPE_REQUIRED" xml:space="preserve"><value>Debes seleccionar una opción</value></data>
+  <data name="VISIT_FORM_CUSTOM_IMMUTABLE" xml:space="preserve"><value>El tipo de campo no puede cambiar una vez creado.</value></data>
   <data name="EXPORT_TOO_LARGE" xml:space="preserve"><value>La exportación supera el máximo de registros permitido. Aplique más filtros e intente de nuevo.</value></data>
   <data name="EXPORT_TIMEOUT" xml:space="preserve"><value>La exportación tardó demasiado. Aplique más filtros e intente de nuevo.</value></data>
 </root>
