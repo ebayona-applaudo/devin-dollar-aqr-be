@@ -66,8 +66,13 @@ public sealed class BuildingListTests(BackendFixtures fixtures, ITestOutputHelpe
             Assert.Equal("ACTIVE", row.Status);
             Assert.Null(row.ArchivedAt);
             Assert.Equal(0, row.ActiveTenantCount);
-            Assert.Empty(row.Administrators);
+            Assert.Equal("PRINCIPAL", row.Administrators[0].Type);
         });
+        var byAdministrator = await ReadAsync(client, "?Administrator=HERN%C3%81NDEZ&sortBy=administrator");
+        var match = Assert.Single(byAdministrator.Items);
+        Assert.Equal("ED-001", match.Code);
+        Assert.Equal(new[] { "Beatriz Hernández", "Andrés Díaz" },
+            match.Administrators.Select(admin => $"{admin.FirstName} {admin.LastName}"));
 
         await using var scope = app.Services.CreateAsyncScope();
         var services = scope.ServiceProvider;

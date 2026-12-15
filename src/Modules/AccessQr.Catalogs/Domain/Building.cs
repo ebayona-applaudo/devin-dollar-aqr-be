@@ -27,12 +27,16 @@ public sealed class Building : Entity
 
     public static async Task<Building> CreateAsync(string name, string address, IBusinessCodeGenerator codes,
         IUtcClock clock, CancellationToken cancellationToken = default)
+        => await CreateAsync(name, address, BuildingStatus.Active, codes, clock, cancellationToken);
+
+    public static async Task<Building> CreateAsync(string name, string address, BuildingStatus status,
+        IBusinessCodeGenerator codes, IUtcClock clock, CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentException.ThrowIfNullOrWhiteSpace(address);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(name.Length, 100, nameof(name));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(address.Length, 200, nameof(address));
         var code = await codes.NextAsync(BusinessCodeKind.Building, cancellationToken: cancellationToken);
-        return new Building(code, name, address, clock.UtcNow);
+        return new Building(code, name, address, clock.UtcNow) { Status = status };
     }
 }
