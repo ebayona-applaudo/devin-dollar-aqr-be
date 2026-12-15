@@ -323,7 +323,7 @@ public static class SyncKeycloakLoginEventsHandler
 
                     if (ev.Type == "LOGIN")
                     {
-                        lockouts.Reset(ev.UserId);
+                        lockouts.Reset(ev.UserId, DateTimeOffset.FromUnixTimeMilliseconds(ev.Time));
                         continue;
                     }
 

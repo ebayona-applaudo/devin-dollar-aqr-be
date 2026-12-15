@@ -15,13 +15,19 @@ internal sealed class KeycloakLockoutAudit(AuditDbContext db, IDbContextOutbox o
     public static readonly TimeSpan FailureResetTime = TimeSpan.FromHours(12);
 
     private readonly Dictionary<string, AttemptHistory> _histories = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DateTimeOffset> _lastLogins = new(StringComparer.Ordinal);
 
-    public void Reset(string? keycloakUserId)
+    public void Reset(string? keycloakUserId, DateTimeOffset occurred)
     {
-        if (keycloakUserId is not null && _histories.TryGetValue(keycloakUserId, out var history))
+        if (keycloakUserId is null)
+            return;
+
+        _lastLogins[keycloakUserId] = occurred;
+        if (_histories.TryGetValue(keycloakUserId, out var history))
         {
-            history.Failures.Clear();
-            history.BlockedUntil = default;
+            while (history.Lifecycle.TryPeek(out var transition) && transition.OccurredAtUtc <= occurred)
+                history.Lifecycle.Dequeue();
+            history.Reset();
         }
     }
 
@@ -30,11 +36,14 @@ internal sealed class KeycloakLockoutAudit(AuditDbContext db, IDbContextOutbox o
     {
         if (!_histories.TryGetValue(keycloakUserId, out var history))
         {
+            var lastLogin = _lastLogins.GetValueOrDefault(keycloakUserId);
             var lifecycle = await db.LoginRecords.AsNoTracking()
                 .Where(record => record.ClientId == failure.ClientId
                     && record.UserId == failure.UserId
                     && (failure.UserId != null || record.Email == failure.Email)
-                    && (record.Result == LoginResults.LockoutActivated || record.Result == LoginResults.Unlocked)
+                    && (record.Result == LoginResults.LockoutActivated
+                        || (record.Result == LoginResults.Unlocked && record.UnlockCause == LoginUnlockCauses.PasswordReset))
+                    && record.OccurredAtUtc > lastLogin
                     && record.OccurredAtUtc >= failure.OccurredAtUtc - lockoutDuration)
                 .OrderBy(record => record.OccurredAtUtc)
                 .Select(record => new LifecycleEvent(record.Result, record.OccurredAtUtc))
@@ -47,10 +56,15 @@ internal sealed class KeycloakLockoutAudit(AuditDbContext db, IDbContextOutbox o
         while (history.Lifecycle.TryPeek(out var transition) && transition.OccurredAtUtc <= occurred)
         {
             history.Lifecycle.Dequeue();
-            history.Failures.Clear();
-            history.BlockedUntil = transition.Result == LoginResults.LockoutActivated
-                ? transition.OccurredAtUtc + lockoutDuration
-                : transition.OccurredAtUtc;
+            if (transition.Result == LoginResults.LockoutActivated)
+            {
+                history.LastLock = transition.OccurredAtUtc;
+                history.BlockedUntil = BlockedUntil(transition.OccurredAtUtc);
+            }
+            else
+            {
+                history.Reset();
+            }
         }
 
         if (occurred < history.BlockedUntil
@@ -60,12 +74,12 @@ internal sealed class KeycloakLockoutAudit(AuditDbContext db, IDbContextOutbox o
         foreach (var staleEvent in history.Failures.Where(item => occurred - item.Value > FailureResetTime).ToArray())
             history.Failures.Remove(staleEvent.Key);
 
-        if (history.Failures.Count < FailureLimit)
+        if (history.Failures.Count < FailureLimit && occurred - history.LastLock > FailureResetTime)
             return;
 
         var expiresAt = occurred + lockoutDuration;
-        history.Failures.Clear();
-        history.BlockedUntil = expiresAt;
+        history.LastLock = occurred;
+        history.BlockedUntil = BlockedUntil(occurred);
 
         if (!recordLock)
             return;
@@ -88,13 +102,24 @@ internal sealed class KeycloakLockoutAudit(AuditDbContext db, IDbContextOutbox o
         await outbox.SaveChangesAndFlushMessagesAsync(cancellationToken);
     }
 
+    private DateTimeOffset BlockedUntil(DateTimeOffset occurred) =>
+        DateTimeOffset.FromUnixTimeSeconds(occurred.ToUnixTimeSeconds()) + lockoutDuration;
+
     private sealed record LifecycleEvent(string Result, DateTimeOffset OccurredAtUtc);
 
     private sealed class AttemptHistory(Queue<LifecycleEvent> lifecycle)
     {
         public Queue<LifecycleEvent> Lifecycle { get; } = lifecycle;
         public Dictionary<string, DateTimeOffset> Failures { get; } = new(StringComparer.Ordinal);
+        public DateTimeOffset LastLock { get; set; }
         public DateTimeOffset BlockedUntil { get; set; }
+
+        public void Reset()
+        {
+            Failures.Clear();
+            LastLock = default;
+            BlockedUntil = default;
+        }
     }
 }
 

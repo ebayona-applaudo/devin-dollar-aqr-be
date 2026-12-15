@@ -241,7 +241,9 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures, ITestOutputHel
             await InvokeSyncAsync(app);
 
             await using var scope = app.Services.CreateAsyncScope();
-            var records = scope.ServiceProvider.GetRequiredService<AuditDbContext>().LoginRecords.AsNoTracking()
+            var audited = scope.ServiceProvider.GetRequiredService<AuditDbContext>().LoginRecords.AsNoTracking()
+                .Where(record => record.Email == email);
+            var records = audited
                 .Where(record => record.OccurredAtUtc == DateTimeOffset.FromUnixTimeMilliseconds(otpFailure.Time)
                     || record.OccurredAtUtc == DateTimeOffset.FromUnixTimeMilliseconds(otpFailure.Time).AddSeconds(10));
             var locked = await records.SingleAsync(record => record.Result == LoginResults.LockoutActivated);
@@ -259,6 +261,28 @@ public sealed class KeycloakEventsTests(BackendFixtures fixtures, ITestOutputHel
             Assert.Equal(LoginUnlockCauses.Expiry, unlocked.UnlockCause);
             Assert.Equal(locked.OccurredAtUtc.AddSeconds(10), unlocked.OccurredAtUtc);
             Assert.Null(unlocked.IpAddress);
+
+            state = await admin.GetFromJsonAsync<JsonElement>(statePath);
+            Assert.False(state.GetProperty("disabled").GetBoolean());
+            Assert.Equal(7, state.GetProperty("numFailures").GetInt32());
+            Assert.Null((await Keycloak.SignInAsync(email, "WrongPassword99!", otpSecret: null,
+                clientId: KeycloakFixture.WebAppClient)).AccessToken);
+            state = await admin.GetFromJsonAsync<JsonElement>(statePath);
+            Assert.True(state.GetProperty("disabled").GetBoolean());
+            Assert.Equal(8, state.GetProperty("numFailures").GetInt32());
+            await InvokeSyncAsync(app);
+            var relocked = await audited.SingleAsync(record => record.Result == LoginResults.LockoutActivated
+                && record.OccurredAtUtc > locked.OccurredAtUtc);
+            deadline = DateTimeOffset.UtcNow.AddSeconds(30);
+            do
+            {
+                await Task.Delay(500);
+                unlocked = await audited.SingleOrDefaultAsync(record => record.Result == LoginResults.Unlocked
+                    && record.OccurredAtUtc == relocked.OccurredAtUtc.AddSeconds(10));
+            } while (unlocked is null && DateTimeOffset.UtcNow < deadline);
+            Assert.NotNull(unlocked);
+            Assert.Equal(LoginUnlockCauses.Expiry, unlocked.UnlockCause);
+
             Assert.NotNull((await Keycloak.SignInAsync(email, Keycloak.ExtHostPassword, Keycloak.ExtHostOtpSecret,
                 clientId: KeycloakFixture.WebAppClient)).AccessToken);
             output.WriteLine("Keycloak: 6 wrong passwords, a successful login, 6 more wrong passwords, wrong OTP => locked; correct login succeeds after expiry.");
