@@ -195,8 +195,8 @@ public static class Infrastructure
         builder.Services.AddOptions<HikCentralProfileSyncScheduleOptions>()
             .BindConfiguration(HikCentralProfileSyncScheduleOptions.Section)
             .Validate(options => !string.IsNullOrWhiteSpace(options.SystemActorEmail)
-                && options.SystemActorEmail.Length <= 256 && options.MaxLatenessMinutes >= 0,
-                "Scheduled profile sync needs a system actor email of at most 256 characters and a non-negative lateness.")
+                && options.SystemActorEmail.Length <= 256 && options.MaxLatenessMinutes > 0,
+                "Scheduled profile sync needs a system actor email of at most 256 characters and a positive lateness.")
             .ValidateOnStart();
         builder.Services.AddScoped<IHikCentralProfileSync, HikCentralProfileSync>();
         builder.Services.AddSingleton<IHikCentralProfileSyncScheduler, HikCentralProfileSyncScheduler>();
