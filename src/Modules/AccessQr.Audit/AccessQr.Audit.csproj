@@ -3,6 +3,7 @@
     <PackageReference Include="WolverineFx.EntityFrameworkCore" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="../AccessQr.Notifications/AccessQr.Notifications.csproj" />
     <ProjectReference Include="../../AccessQr.SharedKernel/AccessQr.SharedKernel.csproj" />
   </ItemGroup>
 </Project>
