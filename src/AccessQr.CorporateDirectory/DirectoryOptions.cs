@@ -12,6 +12,7 @@ public sealed class DirectoryOptions
 
     public DirectoryProvider Provider { get; init; } = DirectoryProvider.Graph;
     public TimeSpan CallTimeout { get; init; } = TimeSpan.FromSeconds(10);
+    public int SearchRateLimitPerMinute { get; init; } = 60;
     public TimeSpan DeactivationInterval { get; init; }
     public string[] EmployeeDomains { get; init; } = [];
     public string[] ApproverDomains { get; init; } = [];

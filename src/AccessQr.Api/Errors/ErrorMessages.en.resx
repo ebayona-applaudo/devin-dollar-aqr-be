@@ -54,4 +54,12 @@
   <data name="PASSWORD_REUSED" xml:space="preserve"><value>Your new password cannot be the same as a previously used password. Enter a different one.</value></data>
   <data name="PASSWORD_BANNED_WORD" xml:space="preserve"><value>The password contains a prohibited word. Please choose a different password.</value></data>
   <data name="PASSWORD_POLICY" xml:space="preserve"><value>The password does not meet the security requirements. Check the criteria above.</value></data>
+  <data name="QUERY_TOO_SHORT" xml:space="preserve"><value>Enter at least two characters to search.</value></data>
+  <data name="RATE_LIMITED" xml:space="preserve"><value>Too many requests. Please try again later.</value></data>
+  <data name="DIRECTORY_UNAVAILABLE" xml:space="preserve"><value>Could not search the directory. Please try again later.</value></data>
+  <data name="AD_SERVICE_UNAVAILABLE" xml:space="preserve"><value>Could not search the directory. Please try again later.</value></data>
+  <data name="AD_TIMEOUT" xml:space="preserve"><value>Could not search the directory. Please try again later.</value></data>
+  <data name="AD_EMPLOYEE_NOT_FOUND" xml:space="preserve"><value>Employee not found in the corporate directory. Check the email and try again.</value></data>
+  <data name="ROLE_NOT_FOUND_OR_INACTIVE" xml:space="preserve"><value>One of the selected roles is no longer available.</value></data>
+  <data name="EMAIL_ALREADY_EXISTS" xml:space="preserve"><value>This email is already registered, so the user cannot be created.</value></data>
 </root>

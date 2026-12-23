@@ -28,6 +28,7 @@ public sealed class BackofficePermissionMiddleware(RequestDelegate next)
             context.User.FindFirstValue("email"), cancellationToken);
         if (permission.AnyOf.Any(required => snapshot.Permissions.Contains(required, StringComparer.Ordinal)))
         {
+            context.Features.Set(snapshot);
             await next(context);
             return;
         }

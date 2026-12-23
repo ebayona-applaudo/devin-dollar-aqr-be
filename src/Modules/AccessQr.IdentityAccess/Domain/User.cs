@@ -64,6 +64,19 @@ public sealed class User : Entity
             _roles.Add(new UserRole(Id, role.Id));
     }
 
+    internal void ActivateForBackoffice(string email, string givenName, string surname, string? department,
+        string businessCode, DateTimeOffset updatedAt)
+    {
+        Email = email;
+        GivenName = givenName;
+        Surname = surname;
+        Department = department;
+        BusinessCode = businessCode;
+        Status = UserStatus.Active;
+        ArchivedAt = null;
+        UpdatedAt = updatedAt.ToUniversalTime();
+    }
+
     public void RecordSignIn(string keycloakId, DateTimeOffset signedInAt)
     {
         KeycloakId = keycloakId;
