@@ -9,6 +9,7 @@ public sealed record AuditChange(
     string? BeforeJson, string? AfterJson, string? IpAddress, string CorrelationId)
 {
     public const string SystemActor = "system";
+    public DateTimeOffset? OccurredAtUtc { get; init; }
 }
 
 public interface IAuditWriter
@@ -25,6 +26,6 @@ public sealed class AuditWriter(IUtcClock clock) : IAuditWriter
         Guard.Against.NullOrWhiteSpace(change.EntityType);
         Guard.Against.NullOrWhiteSpace(change.EntityId);
         Guard.Against.NullOrWhiteSpace(change.CorrelationId);
-        context.Add(new AuditRecord(change, clock.UtcNow));
+        context.Add(new AuditRecord(change, change.OccurredAtUtc?.ToUniversalTime() ?? clock.UtcNow));
     }
 }
