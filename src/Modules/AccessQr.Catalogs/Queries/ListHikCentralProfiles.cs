@@ -50,7 +50,7 @@ public sealed class ListHikCentralProfiles(CatalogsDbContext db)
         };
 
         var sorts = Sorts;
-        if (page.Page == 1 && pinnedProfileId is { } pin)
+        if (pinnedProfileId is { } pin)
         {
             sorts = new(StringComparer.OrdinalIgnoreCase)
             {

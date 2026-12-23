@@ -431,6 +431,12 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
         var descending = await ReadAsync(client, "WITHOUT_MAIN&Page=2&PageSize=25&SortOrder=desc");
         Assert.Equal(new Pagination(2, 25, 33, 2), descending.Pagination);
         Assert.Equal("Test 08", descending.Items[0].Name);
+        var pin = extra[10].Id;
+        var pinnedFirst = await ReadAsync(client, $"WITHOUT_MAIN&PinnedProfileId={pin}");
+        var pinnedSecond = await ReadAsync(client, $"WITHOUT_MAIN&Page=2&PinnedProfileId={pin}");
+        Assert.Equal(pin, pinnedFirst.Items[0].Id);
+        Assert.Equal(new[] { pin }.Concat(extra.Select(row => row.Id).Where(id => id != pin)).Take(20),
+            pinnedFirst.Items.Concat(pinnedSecond.Items).Select(row => row.Id));
         var liveExempt = await ReadAsync(client, "NO_APPROVER_REQUIRED");
         Assert.Equal(new[] { "Bodega", "Molinete", " PLUMA " }, liveExempt.Items.Select(row => row.Name).OrderBy(name => name.Trim()));
         Assert.Empty((await ReadAsync(client, "WITH_MAIN")).Items);
