@@ -1,0 +1,22 @@
+[
+  {
+    "id": "00000000-0000-4000-8000-000000000101",
+    "displayName": "Lucía Castillo",
+    "givenName": "Lucía",
+    "surname": "Castillo",
+    "mail": "nuevo.empleado@dollarcity.com",
+    "userPrincipalName": "nuevo.empleado@dollarcity.com",
+    "department": "Compras",
+    "accountEnabled": true
+  },
+  {
+    "id": "00000000-0000-4000-8000-000000000102",
+    "displayName": "María Romero",
+    "givenName": "María",
+    "surname": "Romero",
+    "mail": "external.approver@camco.com.sv",
+    "userPrincipalName": "external.approver@camco.com.sv",
+    "department": null,
+    "accountEnabled": true
+  }
+]

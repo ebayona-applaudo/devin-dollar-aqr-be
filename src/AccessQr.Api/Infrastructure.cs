@@ -3,6 +3,7 @@ using System.Net;
 using System.Reflection;
 using AccessQr.Api.Authentication;
 using AccessQr.Api.Configuration;
+using AccessQr.Api.Users;
 using AccessQr.Audit.Commands;
 using AccessQr.Audit.Persistence;
 using AccessQr.Catalogs.Persistence;
@@ -150,6 +151,7 @@ public static class Infrastructure
                 sql => sql.MigrationsHistoryTable(ModuleDbContext.MigrationHistoryTable, BusinessCodeDbContext.Schema)));
         builder.Services.AddSingleton<IBusinessCodeGenerator, BusinessCodeGenerator>();
         builder.Services.AddScoped<StartSession>();
+        builder.Services.AddScoped<RegisterBackofficeUser>();
         builder.Services.AddOptions<PermissionCacheOptions>().BindConfiguration(PermissionCacheOptions.Section)
             .Validate(options => options.TtlSeconds > 0, "PermissionCache:TtlSeconds must be positive.")
             .ValidateOnStart();
@@ -165,6 +167,7 @@ public static class Infrastructure
                 "Password reset rate limits and windows must be positive.")
             .ValidateOnStart();
         builder.Services.AddPasswordResetRateLimit();
+        builder.Services.AddDirectorySearchRateLimit();
         builder.Services.AddOptions<KeycloakAccountOptions>().Configure(options =>
         {
             options.Authority = builder.Configuration["Auth:Authority"] ?? "";

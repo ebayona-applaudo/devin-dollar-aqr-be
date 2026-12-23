@@ -75,10 +75,10 @@ internal static class BackendHost
             app.UseForwardedHeaders();
             app.UseAccessQrErrors();
             app.UseCors();
-            app.UseRateLimiter();
             app.UseAuthentication();
             app.UseAuthorization();
             app.UseMiddleware<BackofficePermissionMiddleware>();
+            app.UseRateLimiter();
             app.MapDefaultEndpoints();
             app.MapSessionEndpoints();
             app.MapPasswordLinkEndpoints();
