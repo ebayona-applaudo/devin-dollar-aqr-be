@@ -153,6 +153,7 @@ public sealed class HikCentralClientTests
     [Fact]
     public async Task Rejects_entire_page_when_one_access_level_lacks_an_id()
     {
+        var logger = new CaptureLogger();
         using var handler = new StubHandler(_ => Response(new { code = "0", data = new
         {
             total = 2, pageNo = 1, pageSize = 2,
@@ -160,8 +161,12 @@ public sealed class HikCentralClientTests
         } }));
         using var http = new HttpClient(handler);
 
-        var result = await Client(http, [TimeSpan.Zero]).ListAccessLevelsAsync(new(1, 2, 2), retryConnectionFailures: true);
-        Assert.Equal(HikCentralFailureKind.Unexpected, Assert.IsType<HikCentralResult<HikCentralPage<AccessLevel>>.Failure>(result).Kind);
+        var result = await Client(http, [TimeSpan.Zero], logger: logger)
+            .ListAccessLevelsAsync(new(1, 2, 2), retryConnectionFailures: true);
+        var failure = Assert.IsType<HikCentralResult<HikCentralPage<AccessLevel>>.Failure>(result);
+        Assert.Equal(HikCentralFailureKind.Unexpected, failure.Kind);
+        Assert.Equal(HikCentralFailureCodes.InvalidResponse, failure.Code);
+        Assert.Contains(logger.Messages, message => message.Contains("\"missingPrivilegeGroupIds\":1", StringComparison.Ordinal));
         Assert.Equal(1, handler.Calls);
     }
 
@@ -177,7 +182,9 @@ public sealed class HikCentralClientTests
         using var http = new HttpClient(handler);
 
         var result = await Client(http, [TimeSpan.Zero]).GetVersionAsync(retryConnectionFailures: true);
-        Assert.Equal(HikCentralFailureKind.Unexpected, Assert.IsType<HikCentralResult<HikCentralVersion>.Failure>(result).Kind);
+        var failure = Assert.IsType<HikCentralResult<HikCentralVersion>.Failure>(result);
+        Assert.Equal(HikCentralFailureKind.Unexpected, failure.Kind);
+        Assert.Equal(HikCentralFailureCodes.InvalidResponse, failure.Code);
         Assert.Equal(1, handler.Calls);
     }
 

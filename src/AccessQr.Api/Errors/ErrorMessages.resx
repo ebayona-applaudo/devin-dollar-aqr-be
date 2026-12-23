@@ -2,6 +2,11 @@
 <root>
   <data name="SYNC_IN_PROGRESS" xml:space="preserve"><value>Una sincronización está en curso. Espere a que termine antes de intentar de nuevo.</value></data>
   <data name="HIKCENTRAL_UNEXPECTED_ERROR" xml:space="preserve"><value>Error durante sincronización. Contacta al administrador.</value></data>
+  <data name="HIKCENTRAL_UNREACHABLE" xml:space="preserve"><value>No se puede establecer conexión con HikCentral. Verifique la configuración de integración y vuelva a intentar.</value></data>
+  <data name="HIKCENTRAL_AUTH_FAILED" xml:space="preserve"><value>Error de autenticación con HikCentral. Las credenciales pueden estar expiradas. Contacte al administrador de sistemas.</value></data>
+  <data name="HIKCENTRAL_CONNECTION_INTERRUPTED" xml:space="preserve"><value>La conexión con HikCentral fue interrumpida. La sincronización no se completó. Vuelva a intentar.</value></data>
+  <data name="HIKCENTRAL_INVALID_RESPONSE" xml:space="preserve"><value>La respuesta de HikCentral es inválida. Verifique la configuración y vuelva a intentar.</value></data>
+  <data name="HIKCENTRAL_SYNC_TIMEOUT" xml:space="preserve"><value>La sincronización tardó demasiado. Vuelva a intentar.</value></data>
   <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>

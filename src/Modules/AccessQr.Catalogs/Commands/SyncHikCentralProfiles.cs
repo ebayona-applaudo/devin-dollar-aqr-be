@@ -40,11 +40,27 @@ public sealed record ProfileSyncNames(string[] New, string[] Updated, string[] U
 public sealed record HikCentralProfileSyncResponse(Guid RunId, string Status, DateTimeOffset ExecutedAt,
     ProfileSyncCounters Counters, ProfileSyncNames Profiles);
 
-public sealed record HikCentralProfileSyncOutcome(HikCentralProfileSyncResponse? Response, string? ErrorCode)
+public sealed record ProfileSyncError(string Code, int Status, string Message)
 {
-    public const string InProgress = "SYNC_IN_PROGRESS";
-    public const string Unexpected = "HIKCENTRAL_UNEXPECTED_ERROR";
-    public const string UnexpectedMessage = "Error durante sincronización. Contacta al administrador.";
+    internal static readonly ProfileSyncError InProgress = new("SYNC_IN_PROGRESS", 409,
+        "Una sincronización está en curso. Espere a que termine antes de intentar de nuevo.");
+    internal static readonly ProfileSyncError Unreachable = new("HIKCENTRAL_UNREACHABLE", 503,
+        "No se puede establecer conexión con HikCentral. Verifique la configuración de integración y vuelva a intentar.");
+    internal static readonly ProfileSyncError AuthFailed = new("HIKCENTRAL_AUTH_FAILED", 502,
+        "Error de autenticación con HikCentral. Las credenciales pueden estar expiradas. Contacte al administrador de sistemas.");
+    internal static readonly ProfileSyncError Interrupted = new("HIKCENTRAL_CONNECTION_INTERRUPTED", 502,
+        "La conexión con HikCentral fue interrumpida. La sincronización no se completó. Vuelva a intentar.");
+    internal static readonly ProfileSyncError InvalidResponse = new(HikCentralFailureCodes.InvalidResponse, 502,
+        "La respuesta de HikCentral es inválida. Verifique la configuración y vuelva a intentar.");
+    internal static readonly ProfileSyncError Timeout = new("HIKCENTRAL_SYNC_TIMEOUT", 504,
+        "La sincronización tardó demasiado. Vuelva a intentar.");
+    internal static readonly ProfileSyncError Unexpected = new("HIKCENTRAL_UNEXPECTED_ERROR", 502,
+        "Error durante sincronización. Contacta al administrador.");
+}
+
+public sealed record HikCentralProfileSyncOutcome(HikCentralProfileSyncResponse? Response, ProfileSyncError? Error)
+{
+    public string? ErrorCode => Error?.Code;
 }
 
 public static class SyncHikCentralProfilesHandler
@@ -74,7 +90,7 @@ public static class SyncHikCentralProfilesHandler
         {
             await lockConnection.OpenAsync(token);
             if (!await AcquireAsync(lockConnection, token))
-                return new(null, HikCentralProfileSyncOutcome.InProgress);
+                return new(null, ProfileSyncError.InProgress);
 
             path = VersionPath;
             var client = scope.ServiceProvider.GetRequiredService<IHikCentralClient>();
@@ -82,21 +98,18 @@ public static class SyncHikCentralProfilesHandler
             path = ListPath;
             var levels = await ReadLevelsAsync(client, settings, token);
             path = "database";
-            var result = await SaveAsync(command, startedAt, clock, scopes, levels, token);
+            var result = await SaveAsync(command, startedAt, clock, scopes, levels, null, token);
             return new(result, null);
         }
         catch (Exception error)
         {
             var logger = loggers.CreateLogger("HikCentralIntegration");
             var failure = error as SyncReadFailure;
-            var code = failure?.Code ?? (error is OperationCanceledException
-                ? "HIKCENTRAL_SYNC_CANCELLED" : HikCentralProfileSyncOutcome.Unexpected);
-            var message = failure?.Message ?? (timeout.IsCancellationRequested
-                ? "The profile sync timed out." : HikCentralProfileSyncOutcome.UnexpectedMessage);
+            var mapped = Classify(failure, path == VersionPath, timeout.IsCancellationRequested);
             Guid? runId = null;
             try
             {
-                var result = await SaveAsync(command, startedAt, clock, scopes, null, CancellationToken.None);
+                var result = await SaveAsync(command, startedAt, clock, scopes, null, mapped, CancellationToken.None);
                 runId = result.RunId;
             }
             catch (Exception persistenceError)
@@ -105,10 +118,26 @@ public static class SyncHikCentralProfilesHandler
                     "Could not record the failed profile sync ({ErrorType}) for {CorrelationId}.",
                     persistenceError.GetType().Name, command.CorrelationId);
             }
-            logger.LogError("Profile sync run {RunId} failed at {Path} ({HikCentralCode}): {Message}",
-                runId, path, code, message);
-            return new(null, HikCentralProfileSyncOutcome.Unexpected);
+            logger.LogError("Profile sync run {RunId} failed at {Path} ({ErrorCode}, {HikCentralCode}): {Message}",
+                runId, path, mapped.Code, failure?.HikCentralCode ?? failure?.Code,
+                failure?.Message ?? mapped.Message);
+            return new(null, mapped);
         }
+    }
+
+    private static ProfileSyncError Classify(SyncReadFailure? failure, bool checkingVersion, bool timedOut)
+    {
+        if (timedOut)
+            return ProfileSyncError.Timeout;
+        if (failure is null)
+            return ProfileSyncError.Unexpected;
+        if (failure.IsAuthenticationFailure)
+            return ProfileSyncError.AuthFailed;
+        if (failure.Code == HikCentralFailureCodes.InvalidResponse)
+            return ProfileSyncError.InvalidResponse;
+        return failure.Kind == HikCentralFailureKind.Connection
+            ? checkingVersion ? ProfileSyncError.Unreachable : ProfileSyncError.Interrupted
+            : ProfileSyncError.Unexpected;
     }
 
     private static async Task<bool> AcquireAsync(SqlConnection connection, CancellationToken token)
@@ -151,7 +180,12 @@ public static class SyncHikCentralProfilesHandler
             {
                 token.ThrowIfCancellationRequested();
                 if (level is null || string.IsNullOrWhiteSpace(level.PrivilegeGroupId) || level.PrivilegeGroupId.Length > 64)
-                    throw InvalidResponse();
+                    throw InvalidResponse(JsonSerializer.Serialize(new
+                    {
+                        page.Total, page.PageNo, page.PageSize,
+                        privilegeGroupId = level?.PrivilegeGroupId is null ? null : "[REDACTED]",
+                        privilegeGroupIdLength = level?.PrivilegeGroupId?.Length
+                    }, Json));
                 if (levels.ContainsKey(level.PrivilegeGroupId))
                     continue;
                 if (string.IsNullOrWhiteSpace(level.PrivilegeGroupName) || level.PrivilegeGroupName.Length > 32
@@ -170,16 +204,19 @@ public static class SyncHikCentralProfilesHandler
     private static T Read<T>(HikCentralResult<T> result) => result switch
     {
         HikCentralResult<T>.Success success => success.Data,
-        HikCentralResult<T>.Failure failure => throw new SyncReadFailure(failure.HikCentralCode ?? failure.Code, failure.Message),
+        HikCentralResult<T>.Failure failure => throw new SyncReadFailure(failure.Kind, failure.Code, failure.Message,
+            failure.HikCentralCode, failure.IsAuthenticationFailure),
         _ => throw InvalidResponse()
     };
 
-    private static SyncReadFailure InvalidResponse() =>
-        new(HikCentralProfileSyncOutcome.Unexpected, "HikCentral returned an invalid access level list.");
+    private static SyncReadFailure InvalidResponse(string? payload = null) =>
+        new(HikCentralFailureKind.Unexpected, HikCentralFailureCodes.InvalidResponse,
+            payload is null ? "HikCentral returned an invalid access level list."
+                : $"HikCentral returned an invalid access level list: {payload}");
 
     private static async Task<HikCentralProfileSyncResponse> SaveAsync(SyncHikCentralProfiles command,
         DateTimeOffset startedAt, IUtcClock clock, IServiceScopeFactory scopes, Dictionary<string, AccessLevel>? levels,
-        CancellationToken token)
+        ProfileSyncError? error, CancellationToken token)
     {
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
@@ -208,8 +245,8 @@ public static class SyncHikCentralProfilesHandler
             UpdatedCount = counters.Updated,
             UnchangedCount = counters.Unchanged,
             DeletedCount = counters.Deleted,
-            ErrorCode = successful ? null : HikCentralProfileSyncOutcome.Unexpected,
-            ErrorMessage = successful ? null : HikCentralProfileSyncOutcome.UnexpectedMessage
+            ErrorCode = error?.Code,
+            ErrorMessage = error?.Message
         };
         db.HikCentralProfileSyncRuns.Add(run);
         var status = successful ? "SUCCESS" : "ERROR";
@@ -297,8 +334,13 @@ public static class SyncHikCentralProfilesHandler
     }
 
     private static string[] Sorted(List<string> names) => names.Order(StringComparer.OrdinalIgnoreCase).ToArray();
-    private sealed class SyncReadFailure(string code, string message) : Exception(message)
+    private sealed class SyncReadFailure(HikCentralFailureKind kind, string code, string message, string? hikCentralCode = null,
+        bool isAuthenticationFailure = false)
+        : Exception(message)
     {
+        public HikCentralFailureKind Kind { get; } = kind;
         public string Code { get; } = code;
+        public string? HikCentralCode { get; } = hikCentralCode;
+        public bool IsAuthenticationFailure { get; } = isAuthenticationFailure;
     }
 }

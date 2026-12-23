@@ -6,7 +6,10 @@ public abstract record HikCentralResult<T>
 
     public sealed record Success(T Data) : HikCentralResult<T>;
     public sealed record Failure(HikCentralFailureKind Kind, string Code, string Message, string? HikCentralCode = null)
-        : HikCentralResult<T>;
+        : HikCentralResult<T>
+    {
+        public bool IsAuthenticationFailure { get; init; }
+    }
 }
 
 public enum HikCentralFailureKind
@@ -15,4 +18,9 @@ public enum HikCentralFailureKind
     Business,
     Configuration,
     Unexpected
+}
+
+public static class HikCentralFailureCodes
+{
+    public const string InvalidResponse = "HIKCENTRAL_INVALID_RESPONSE";
 }
