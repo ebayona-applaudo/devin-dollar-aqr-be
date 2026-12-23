@@ -55,6 +55,19 @@ public sealed class ScheduledProfileSyncTests
     }
 
     [Fact]
+    public async Task Occurrence_superseded_by_a_new_daily_time_is_skipped_and_rescheduled()
+    {
+        var sync = new RecordingSync();
+        var scheduler = new CountingScheduler();
+
+        await HandleAsync(sync, scheduler, Due.AddMinutes(1),
+            new HikCentralProfileSyncScheduleOptions { DailyTimeUtc = new TimeOnly(3, 0) });
+
+        Assert.Empty(sync.Commands);
+        Assert.Equal(1, scheduler.Calls);
+    }
+
+    [Fact]
     public async Task Failing_sync_is_contained_and_the_next_occurrence_is_scheduled()
     {
         var scheduler = new CountingScheduler();

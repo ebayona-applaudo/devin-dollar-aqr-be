@@ -12,6 +12,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Wolverine;
 using Wolverine.Util;
 using Xunit;
@@ -125,6 +126,26 @@ public sealed class HikCentralProfileSyncScheduleTests(BackendFixtures fixtures)
     }
 
     [Fact]
+    public async Task Lost_occurrence_is_restored_by_the_periodic_check()
+    {
+        var database = fixtures.NewDatabase();
+        var next = Occurrence(DateTimeOffset.UtcNow.AddHours(12));
+        await using var app = await StartAsync(database, next, checkInterval: TimeSpan.FromSeconds(1));
+        Assert.Equal([next], await PendingAsync(database));
+
+        await using (var connection = new SqlConnection(database))
+        {
+            await connection.OpenAsync();
+            await using var delete = connection.CreateCommand();
+            delete.CommandText = "DELETE FROM [messaging].[wolverine_incoming_envelopes] WHERE [message_type] = @type;";
+            delete.Parameters.AddWithValue("@type", typeof(RunScheduledProfileSync).ToMessageTypeName());
+            Assert.Equal(1, await delete.ExecuteNonQueryAsync());
+        }
+
+        await WaitUntilAsync(async () => (await PendingAsync(database)).SequenceEqual([next]));
+    }
+
+    [Fact]
     public async Task Two_apis_on_one_database_record_a_single_run_per_due_time()
     {
         var database = fixtures.NewDatabase();
@@ -161,7 +182,7 @@ public sealed class HikCentralProfileSyncScheduleTests(BackendFixtures fixtures)
     }
 
     private Task<WebApplication> StartAsync(string database, DateTimeOffset dailyTime, bool enabled = true,
-        LogCapture? logs = null) =>
+        LogCapture? logs = null, TimeSpan? checkInterval = null) =>
         BackendHost.StartAsync(database,
             settings: new Dictionary<string, string?>
             {
@@ -175,7 +196,12 @@ public sealed class HikCentralProfileSyncScheduleTests(BackendFixtures fixtures)
                 [$"{Schedule}:DailyTimeUtc"] = dailyTime.ToString("HH:mm:ss")
             },
             useTestServer: false,
-            configureServices: services => services.AddHostedService<HikCentralProfileSyncScheduleBootstrap>(),
+            configureServices: services => services.AddHostedService(provider =>
+                new HikCentralProfileSyncScheduleBootstrap(
+                    provider.GetRequiredService<IHikCentralProfileSyncScheduler>(),
+                    provider.GetRequiredService<IOptionsMonitor<HikCentralProfileSyncScheduleOptions>>(),
+                    provider.GetRequiredService<ILogger<HikCentralProfileSyncScheduleBootstrap>>(),
+                    checkInterval)),
             configureLogging: logs is null ? null : logging => logging.AddProvider(logs));
 
     private static DateTimeOffset Occurrence(DateTimeOffset at) =>
