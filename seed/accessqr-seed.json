@@ -6,37 +6,51 @@
       "actions": [
         {
           "action": "READ",
-          "label": "Ver"
+          "label": "Ver",
+          "description": "Permite ver el módulo de Role Management y su pantalla principal.",
+          "group": "Acciones primarias"
         },
         {
           "action": "CREATE",
           "label": "Crear",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite ver y utilizar el botón “Crear rol”. Requiere tener el permiso Ver activo para poder realizar una acción.",
+          "group": "Acciones primarias"
         },
         {
           "action": "UPDATE",
           "label": "Editar",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite editar un rol y sus permisos (agregar o quitar permisos). Requiere tener el permiso Ver activo para poder realizar una acción.",
+          "group": "Acciones primarias"
         },
         {
           "action": "ACTIVATE",
           "label": "Activar",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite cambiar el estado de un rol a activo. Requiere Ver inactivo.",
+          "group": "Acciones secundarias"
         },
         {
           "action": "DEACTIVATE",
           "label": "Desactivar",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite cambiar el estado de un rol a inactivo. Requiere Ver activo.",
+          "group": "Acciones secundarias"
         },
         {
           "action": "ARCHIVE",
           "label": "Archivar",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite mover un rol a Archivado (sin acceso) según políticas del sistema. Requiere Ver activo.",
+          "group": "Acciones secundarias"
         },
         {
           "action": "UNARCHIVE",
           "label": "Desarchivar",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite mover un rol a Activo (sin acceso) y restaurarlo a activo según políticas del sistema. Requiere Ver archivados.",
+          "group": "Acciones secundarias"
         }
       ]
     },
@@ -46,37 +60,51 @@
       "actions": [
         {
           "action": "READ",
-          "label": "Ver"
+          "label": "Ver",
+          "description": "Permite ver el módulo de User Management y la lista de usuarios del inquilino/empresa.",
+          "group": "Acciones primarias"
         },
         {
           "action": "CREATE",
           "label": "Crear",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite crear nuevos usuarios (alta manual, invitación o asignación de rol). Requiere tener Ver activo.",
+          "group": "Acciones primarias"
         },
         {
           "action": "UPDATE",
           "label": "Editar",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite editar datos permitidos del usuario (p. ej., rol y departamento). El correo y datos provenientes de AD pueden estar bloqueados según política. Requiere Ver activo.",
+          "group": "Acciones primarias"
         },
         {
           "action": "ACTIVATE",
           "label": "Activar",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite cambiar el estado de un usuario a activo. Requiere Ver inactivo.",
+          "group": "Acciones secundarias"
         },
         {
           "action": "DEACTIVATE",
           "label": "Desactivar",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite cambiar el estado de un usuario a inactivo. Requiere Ver activo.",
+          "group": "Acciones secundarias"
         },
         {
           "action": "ARCHIVE",
           "label": "Archivar",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite mover un usuario a Archivado (sin acceso) según políticas del sistema. Requiere Ver activo.",
+          "group": "Acciones secundarias"
         },
         {
           "action": "UNARCHIVE",
           "label": "Desarchivar",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite mover un usuario a Activo (sin acceso) y restaurarlo a activo según políticas del sistema. Requiere Ver archivados.",
+          "group": "Acciones secundarias"
         }
       ]
     },
@@ -86,17 +114,20 @@
       "actions": [
         {
           "action": "READ",
-          "label": "Ver"
+          "label": "Ver",
+          "description": "Permite ver el módulo de Administración de Edificio y la lista de administradores/empresas."
         },
         {
           "action": "CREATE",
           "label": "Crear",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite crear nuevos usuarios (alta manual, invitación o asignación de administradores). Requiere tener Ver activo."
         },
         {
           "action": "UPDATE",
           "label": "Editar",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite editar datos permitidos del usuario.El correo y datos provenientes de AD pueden estar bloqueados según política. Requiere Ver activo."
         }
       ]
     },
@@ -106,12 +137,14 @@
       "actions": [
         {
           "action": "READ",
-          "label": "Ver campos requeridos del formulario"
+          "label": "Ver campos requeridos del formulario",
+          "description": "Permite ver los campos requeridos del formulario para solicitud de códigos QR."
         },
         {
           "action": "UPDATE",
           "label": "Editar campos requeridos del formulario",
-          "requiredAction": "READ"
+          "requiredAction": "READ",
+          "description": "Permite editar los campos requeridos del formulario para solicitud de códigos QR."
         }
       ]
     },
@@ -121,26 +154,31 @@
       "actions": [
         {
           "action": "READ_BUILDINGS",
-          "label": "Ver catálogo de edificios"
+          "label": "Ver catálogo de edificios",
+          "description": "Permite visualizar el módulo Catálogos → Edificios y su tabla principal."
         },
         {
           "action": "UPDATE_BUILDINGS",
           "label": "Editar catálogo de edificios",
-          "requiredAction": "READ_BUILDINGS"
+          "requiredAction": "READ_BUILDINGS",
+          "description": "Permite crear y editar edificios del tenant, así como activar/desactivar un edificio."
         },
         {
           "action": "READ_HIKCENTRAL_PROFILES",
-          "label": "Ver catálogo de perfiles de HikCentral"
+          "label": "Ver catálogo de perfiles de HikCentral",
+          "description": "Permite visualizar el módulo Catálogos → HikCentral y su tabla principal."
         },
         {
           "action": "UPDATE_HIKCENTRAL_PROFILES",
           "label": "Editar catálogo de perfiles de HikCentral",
-          "requiredAction": "READ_HIKCENTRAL_PROFILES"
+          "requiredAction": "READ_HIKCENTRAL_PROFILES",
+          "description": "Permite crear y asignar aprobadores en el módulo Catálogos → HikCentral."
         },
         {
           "action": "ASSIGN_AREA_HIKCENTRAL_PROFILES",
           "label": "Asignar áreas a perfiles de HikCentral",
-          "requiredAction": "READ_HIKCENTRAL_PROFILES"
+          "requiredAction": "READ_HIKCENTRAL_PROFILES",
+          "description": "Permite asignar áreas a los perfiles en el módulo Catálogos → HikCentral. Requiere Ver activo."
         }
       ]
     },
@@ -150,15 +188,18 @@
       "actions": [
         {
           "action": "READ_LOGIN_HISTORY",
-          "label": "Ver historial de inicios de sesión"
+          "label": "Ver historial de inicios de sesión",
+          "description": "Permite consultar el historial de inicios/cierres de sesión (fecha/hora, IP/origen, resultado) de los usuarios del tenant."
         },
         {
           "action": "READ_QR_HISTORY",
-          "label": "Ver historial de uso de QR"
+          "label": "Ver historial de uso de QR",
+          "description": "Permite consultar y exportar el uso de QR (fecha/hora, punto de control, resultado, anomalías) del tenant."
         },
         {
           "action": "READ_APPROVAL_HISTORY",
-          "label": "Ver historial de aprobación"
+          "label": "Ver historial de aprobación",
+          "description": "Permite ver la auditoría de aprobaciones/rechazos y solicitudes de cambios en el flujo de visitas."
         }
       ]
     }
