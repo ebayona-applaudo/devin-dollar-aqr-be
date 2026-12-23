@@ -49,6 +49,8 @@ public sealed record KeycloakAdminEvent(
     [property: JsonPropertyName("error")] string? Error,
     [property: JsonPropertyName("details")] Dictionary<string, string>? Details);
 
+public sealed record KeycloakEventUser(string? Email, string? FirstName, string? LastName);
+
 public interface IKeycloakEventsClient
 {
     Task<IReadOnlyList<KeycloakAdminEvent>> GetEventsAsync(
@@ -57,7 +59,7 @@ public interface IKeycloakEventsClient
         long sinceTimeMs,
         CancellationToken cancellationToken = default);
 
-    Task<string?> GetUserEmailAsync(string userId, CancellationToken cancellationToken = default);
+    Task<KeycloakEventUser?> GetUserAsync(string userId, CancellationToken cancellationToken = default);
 }
 
 public sealed class KeycloakEventsClient(
@@ -126,7 +128,7 @@ public sealed class KeycloakEventsClient(
         return collected.OrderBy(ev => ev.Time).ToArray();
     }
 
-    public async Task<string?> GetUserEmailAsync(string userId, CancellationToken cancellationToken = default)
+    public async Task<KeycloakEventUser?> GetUserAsync(string userId, CancellationToken cancellationToken = default)
     {
         var settings = options.Value;
         var (baseUri, realm) = ParseAuthority(settings.Authority);
@@ -141,11 +143,8 @@ public sealed class KeycloakEventsClient(
             return null;
 
         response.EnsureSuccessStatusCode();
-        var user = await response.Content.ReadFromJsonAsync<KeycloakUser>(cancellationToken);
-        return user?.Email;
+        return await response.Content.ReadFromJsonAsync<KeycloakEventUser>(cancellationToken);
     }
-
-    private sealed record KeycloakUser(string? Email);
 
     private async Task<string> RequestServiceAccountTokenAsync(
         Uri baseUri,
@@ -306,6 +305,8 @@ public static class SyncKeycloakLoginEventsHandler
                 var querySinceTimeMs = Math.Max(0, replaySinceTimeMs - (long)KeycloakLockoutAudit.FailureHistoryWindow.TotalMilliseconds);
                 var retentionCutoffUtc = clock.UtcNow - retention;
 
+                var passwordEvents = await keycloakEvents.GetEventsAsync(settings.TargetClientId,
+                    KeycloakPasswordChange.TrackedEventTypes, replaySinceTimeMs, cancellationToken);
                 var events = await keycloakEvents.GetEventsAsync(
                     null,
                     KeycloakLoginEventMapper.TrackedEventTypes,
@@ -315,7 +316,7 @@ public static class SyncKeycloakLoginEventsHandler
                         && ev.Time >= replaySinceTimeMs && IsCountedFailure(ev))
                     .Select(ev => ev.UserId!).ToHashSet(StringComparer.Ordinal);
                 var userMatches = new Dictionary<string, LoginEventUserMatch>(StringComparer.Ordinal);
-                var keycloakEmails = new Dictionary<string, string?>(StringComparer.Ordinal);
+                var keycloakUsers = new Dictionary<string, KeycloakEventUser?>(StringComparer.Ordinal);
 
                 long maxTimeMs = sinceTimeMs;
                 foreach (var ev in events)
@@ -365,12 +366,8 @@ public static class SyncKeycloakLoginEventsHandler
                     if (email.Length == 0 && ev.UserId is string userId && !string.IsNullOrWhiteSpace(userId)
                         && mapped.Result == LoginResults.InvalidCredentials)
                     {
-                        if (!keycloakEmails.TryGetValue(userId, out var keycloakEmail))
-                        {
-                            keycloakEmail = await keycloakEvents.GetUserEmailAsync(userId, cancellationToken);
-                            keycloakEmails.Add(userId, keycloakEmail);
-                        }
-                        email = KeycloakLoginEventMapper.NormalizeEmail(keycloakEmail);
+                        var keycloakUser = await FindKeycloakUserAsync(userId);
+                        email = KeycloakLoginEventMapper.NormalizeEmail(keycloakUser?.Email);
                         if (userMatch is null && email.Length > 0)
                             userMatch = await userLookup.FindAsync(userId, email, cancellationToken);
                     }
@@ -400,7 +397,30 @@ public static class SyncKeycloakLoginEventsHandler
                         await lockouts.TrackFailureAsync(ev.UserId!, entry, ev.Time >= replaySinceTimeMs, cancellationToken);
                 }
 
-                if (events.Count > 0)
+                var failedPasswordSync = false;
+                foreach (var ev in passwordEvents)
+                {
+                    var change = KeycloakPasswordChange.Map(ev, settings.TargetClientId);
+                    if (change is null)
+                        continue;
+
+                    try
+                    {
+                        await using var passwordScope = scopeFactory.CreateAsyncScope();
+                        if (!await change.RecordAsync(passwordScope.ServiceProvider, userLookup, FindKeycloakUserAsync,
+                            logger, cancellationToken))
+                            failedPasswordSync = true;
+                        maxTimeMs = Math.Max(maxTimeMs, ev.Time);
+                    }
+                    catch (Exception exception) when (exception is not OperationCanceledException)
+                    {
+                        failedPasswordSync = true;
+                        logger.LogError("Failed to sync Keycloak password change {CorrelationId}: {FailureType}.",
+                            change.CorrelationId, exception.GetType().Name);
+                    }
+                }
+
+                if (!failedPasswordSync && (events.Count > 0 || passwordEvents.Count > 0))
                 {
                     var nowUtc = clock.UtcNow;
                     if (cursor is null)
@@ -412,6 +432,16 @@ public static class SyncKeycloakLoginEventsHandler
                         cursor.Advance(maxTimeMs, nowUtc);
                     }
                     await db.SaveChangesAsync(cancellationToken);
+                }
+
+                async Task<KeycloakEventUser?> FindKeycloakUserAsync(string userId)
+                {
+                    if (!keycloakUsers.TryGetValue(userId, out var user))
+                    {
+                        user = await keycloakEvents.GetUserAsync(userId, cancellationToken);
+                        keycloakUsers.Add(userId, user);
+                    }
+                    return user;
                 }
             }
             catch (Exception exception)
