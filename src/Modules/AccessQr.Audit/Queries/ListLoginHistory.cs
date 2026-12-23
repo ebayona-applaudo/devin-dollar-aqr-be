@@ -101,7 +101,7 @@ public static class ListLoginHistoryHandler
                     .ToDictionaryAsync(record => record.Id, cancellationToken);
                 foreach (var id in batch)
                     if (selected.TryGetValue(id, out var record))
-                        yield return Map(record, resolved, currentRoles);
+                        yield return Map(record, resolved, currentRoles, usePlatformCode: false);
             }
             yield break;
         }
@@ -110,7 +110,7 @@ public static class ListLoginHistoryHandler
             ? OrderByRole(db, records, sort.Descending)
             : ListQuery.Order(records, sort, Sorts, "loggedInAt", true, record => record.Id);
         await foreach (var record in ordered.AsAsyncEnumerable().WithCancellation(cancellationToken))
-            yield return Map(record, resolved, currentRoles);
+            yield return Map(record, resolved, currentRoles, usePlatformCode: false);
     }
 
     private static async Task<(IQueryable<LoginRecord>, IReadOnlyDictionary<(Guid, string), LoginHistoryUserInfo>?)>
@@ -148,14 +148,16 @@ public static class ListLoginHistoryHandler
             .ToDictionary(name => name, StringComparer.OrdinalIgnoreCase);
 
     private static LoginHistoryItem Map(LoginRecord record,
-        IReadOnlyDictionary<(Guid, string), LoginHistoryUserInfo> resolved, IReadOnlyDictionary<string, string> currentRoles)
+        IReadOnlyDictionary<(Guid, string), LoginHistoryUserInfo> resolved, IReadOnlyDictionary<string, string> currentRoles,
+        bool usePlatformCode = true)
     {
         var user = GetUser(resolved, record);
         var roles = record.GetRoles()
             .Select(role => currentRoles.GetValueOrDefault(role.Trim(), role))
             .ToArray();
         return new LoginHistoryItem(record.Id, record.UserId, user?.Code ?? string.Empty, user?.DisplayName ?? string.Empty,
-            record.Email, roles, LoginHistoryPlatforms.ToCode(record.Platform), record.OccurredAtUtc,
+            record.Email, roles, usePlatformCode ? LoginHistoryPlatforms.ToCode(record.Platform) : record.Platform,
+            record.OccurredAtUtc,
             record.IpAddress ?? string.Empty);
     }
 

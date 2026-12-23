@@ -20,7 +20,7 @@ public static class LoginHistoryEndpoints
         new("Usuario (Código)", row => string.IsNullOrEmpty(row.UserCode) ? row.Email : row.UserCode),
         new("Usuario (Nombre)", row => row.UserName),
         new("Roles", row => string.Join("; ", row.Roles)),
-        new("Plataforma", row => LoginHistoryPlatforms.FromCode(row.Platform)),
+        new("Plataforma", row => row.Platform),
         new("Última sesión", row => row.LoggedInAt),
         new("IP de origen", row => string.IsNullOrWhiteSpace(row.IpAddress) ? "unknown" : row.IpAddress)
     ])

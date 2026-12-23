@@ -113,6 +113,23 @@ public sealed class LoginHistoryTests(BackendFixtures fixtures, ITestOutputHelpe
     }
 
     [Fact]
+    public async Task Exports_the_stored_platform_label_for_a_custom_platform()
+    {
+        const string platform = "Custom client";
+        await using var app = await StartAsync(new CountingWebAppUserCodeProvider());
+        await using var scope = app.Services.CreateAsyncScope();
+        var audit = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+        audit.LoginRecords.Add(Record(Guid.CreateVersion7(), "custom@dollarcity.com", [], platform, Start));
+        await audit.SaveChangesAsync();
+        using var client = await ClientAsync(app, Admin);
+
+        Assert.Equal(platform, Assert.Single((await ReadAsync(client)).Items).Platform);
+        using var response = await client.GetAsync(ExportPath);
+        var (_, rows) = await CsvExportAssert.ReadAsync(response, ExportName, CsvHeader);
+        Assert.Equal(platform, Assert.Single(rows)[3]);
+    }
+
+    [Fact]
     public async Task Exports_only_headers_for_empty_results_and_audits_rejected_exports()
     {
         await using var app = await StartAsync(new CountingWebAppUserCodeProvider(), new() { ["Export:MaxRows"] = "20" });
