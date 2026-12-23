@@ -221,8 +221,11 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
         "No se puede establecer conexión con HikCentral. Verifique la configuración de integración y vuelva a intentar.")]
     [InlineData(false, HttpStatusCode.BadGateway, "HIKCENTRAL_AUTH_FAILED",
         "Error de autenticación con HikCentral. Las credenciales pueden estar expiradas. Contacte al administrador de sistemas.")]
+    [InlineData(false, HttpStatusCode.BadGateway, "HIKCENTRAL_AUTH_FAILED",
+        "Error de autenticación con HikCentral. Las credenciales pueden estar expiradas. Contacte al administrador de sistemas.",
+        "0x02401003")]
     public async Task Real_mock_failures_leave_the_last_successful_catalog_intact(bool stopMock, HttpStatusCode status,
-        string code, string message)
+        string code, string message, string? userId = null)
     {
         var database = fixtures.NewDatabase();
         await using var app = await StartAsync(database);
@@ -231,7 +234,7 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
         var before = await ReadAsync(client, ListHikCentralProfiles.WithoutMain);
         var logs = new SyncLogCapture();
         await using var alternate = stopMock ? null : await StartAsync(database,
-            services => services.AddLogging(logging => logging.AddProvider(logs)), appSecret: "incorrect");
+            services => services.AddLogging(logging => logging.AddProvider(logs)), appSecret: "incorrect", userId: userId);
         using var alternateClient = alternate is null ? null : await ClientAsync(alternate, Admin);
         if (stopMock)
             await fixtures.MockContainer.StopAsync();
@@ -243,7 +246,12 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
             Assert.Equal(code, error.Error);
             Assert.Equal(message, error.Message);
             Assert.DoesNotContain("0x02401003", await response.Content.ReadAsStringAsync());
-            if (!stopMock)
+            if (userId is not null)
+            {
+                Assert.DoesNotContain(logs.Messages, entry => entry.Contains(userId, StringComparison.Ordinal));
+                Assert.Contains(logs.Messages, entry => entry.Contains("[REDACTED]", StringComparison.Ordinal));
+            }
+            else if (!stopMock)
                 Assert.Contains(logs.Messages, entry => entry.Contains("0x02401003", StringComparison.Ordinal));
             var after = await ReadAsync(client, ListHikCentralProfiles.WithoutMain);
             Assert.Equal(before.Sync, after.Sync);
@@ -372,7 +380,7 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
     }
 
     private Task<WebApplication> StartAsync(string? database = null, Action<IServiceCollection>? configureServices = null,
-        string appSecret = BackendFixtures.MockAppSecret) =>
+        string appSecret = BackendFixtures.MockAppSecret, string? userId = null) =>
         BackendHost.StartAsync(database ?? fixtures.NewDatabase(),
         settings: new Dictionary<string, string?>
         {
@@ -380,6 +388,7 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
             ["HikCentral:BaseUrl"] = fixtures.MockBaseUrl.ToString(),
             ["HikCentral:AppKey"] = BackendFixtures.MockAppKey,
             ["HikCentral:AppSecret"] = appSecret,
+            ["HikCentral:UserId"] = userId,
             ["HikCentral:TrustDevelopmentCertificate"] = "true",
             ["HikCentralProfileSync:PageSize"] = "2",
             ["HikCentralProfileSync:TimeLimitSeconds"] = "5"

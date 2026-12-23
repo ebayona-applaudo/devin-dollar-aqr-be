@@ -131,8 +131,7 @@ public static class SyncHikCentralProfilesHandler
             return ProfileSyncError.Timeout;
         if (failure is null)
             return ProfileSyncError.Unexpected;
-        if (failure.HikCentralCode is { Length: 10 } code &&
-            code.StartsWith("0x0240100", StringComparison.OrdinalIgnoreCase) && code[^1] is >= '0' and <= '7')
+        if (failure.IsAuthenticationFailure)
             return ProfileSyncError.AuthFailed;
         if (failure.Code == HikCentralFailureCodes.InvalidResponse)
             return ProfileSyncError.InvalidResponse;
@@ -206,7 +205,7 @@ public static class SyncHikCentralProfilesHandler
     {
         HikCentralResult<T>.Success success => success.Data,
         HikCentralResult<T>.Failure failure => throw new SyncReadFailure(failure.Kind, failure.Code, failure.Message,
-            failure.HikCentralCode),
+            failure.HikCentralCode, failure.IsAuthenticationFailure),
         _ => throw InvalidResponse()
     };
 
@@ -335,11 +334,13 @@ public static class SyncHikCentralProfilesHandler
     }
 
     private static string[] Sorted(List<string> names) => names.Order(StringComparer.OrdinalIgnoreCase).ToArray();
-    private sealed class SyncReadFailure(HikCentralFailureKind kind, string code, string message, string? hikCentralCode = null)
+    private sealed class SyncReadFailure(HikCentralFailureKind kind, string code, string message, string? hikCentralCode = null,
+        bool isAuthenticationFailure = false)
         : Exception(message)
     {
         public HikCentralFailureKind Kind { get; } = kind;
         public string Code { get; } = code;
         public string? HikCentralCode { get; } = hikCentralCode;
+        public bool IsAuthenticationFailure { get; } = isAuthenticationFailure;
     }
 }

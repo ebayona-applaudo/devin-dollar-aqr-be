@@ -30,10 +30,6 @@ internal sealed class HikCentralClient(HttpClient http, IOptions<HikCentralOptio
         ["4"] = HikCentralFailureKind.Connection, ["5"] = HikCentralFailureKind.Connection,
         ["6"] = HikCentralFailureKind.Connection, ["16"] = HikCentralFailureKind.Connection,
         ["194"] = HikCentralFailureKind.Connection,
-        ["0x02401000"] = HikCentralFailureKind.Configuration, ["0x02401001"] = HikCentralFailureKind.Configuration,
-        ["0x02401002"] = HikCentralFailureKind.Configuration, ["0x02401003"] = HikCentralFailureKind.Configuration,
-        ["0x02401004"] = HikCentralFailureKind.Configuration, ["0x02401005"] = HikCentralFailureKind.Configuration,
-        ["0x02401006"] = HikCentralFailureKind.Configuration, ["0x02401007"] = HikCentralFailureKind.Configuration,
         ["0x00072201"] = HikCentralFailureKind.Configuration, ["0x00072203"] = HikCentralFailureKind.Configuration,
         ["0x00072204"] = HikCentralFailureKind.Configuration,
         ["0x00052301"] = HikCentralFailureKind.Unexpected
@@ -159,10 +155,14 @@ internal sealed class HikCentralClient(HttpClient http, IOptions<HikCentralOptio
                 var message = root.TryGetProperty("msg", out var value) && value.ValueKind == JsonValueKind.String
                     ? value.GetString()!
                     : "HikCentral rejected the request.";
-                var kind = FailureKinds.GetValueOrDefault(code, HikCentralFailureKind.Business);
+                var isAuthenticationFailure = code.Length == 10 &&
+                    code.StartsWith("0x0240100", StringComparison.OrdinalIgnoreCase) && code[^1] is >= '0' and <= '7';
+                var kind = isAuthenticationFailure
+                    ? HikCentralFailureKind.Configuration
+                    : FailureKinds.GetValueOrDefault(code, HikCentralFailureKind.Business);
                 var safeCode = Redact(code, signature);
                 return new HikCentralResult<T>.Failure(kind, kind == HikCentralFailureKind.Unexpected ? UnexpectedCode : safeCode,
-                    Redact(message, signature), safeCode);
+                    Redact(message, signature), safeCode) { IsAuthenticationFailure = isAuthenticationFailure };
             }
 
             if (!root.TryGetProperty("data", out var data))
