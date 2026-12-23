@@ -229,7 +229,7 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
         await using var app = await StartAsync(configureServices: services =>
             services.AddSingleton<ICorporateDirectory>(sp => new FakeCorporateDirectory(
                 sp.GetRequiredService<FakeCorporateDirectory>().Users.Select(user =>
-                    user.Mail == mail ? user with { UserPrincipalName = upn } : user))));
+                    user.Mail == mail ? user with { UserPrincipalName = upn } : user).ToArray())));
         using var client = await ClientAsync(app, Admin);
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
