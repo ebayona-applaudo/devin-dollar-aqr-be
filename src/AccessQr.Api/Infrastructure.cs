@@ -189,6 +189,7 @@ public static class Infrastructure
         builder.Services.AddScoped<IOptionListProvider, AreaOptionListProvider>();
         builder.Services.AddScoped<GetVisitFormConfiguration>();
         builder.Services.AddScoped<ListHikCentralProfiles>();
+        builder.Services.AddScoped<ProfileApproverAssignments>();
         builder.Services.AddOptions<HikCentralProfileSyncOptions>()
             .BindConfiguration(HikCentralProfileSyncOptions.Section)
             .Validate(options => options.TimeLimitSeconds > 0 && options.TimeLimitSeconds <= 4_294_967

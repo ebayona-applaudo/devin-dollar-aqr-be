@@ -26,6 +26,7 @@ public sealed class HikCentralProfile : Entity
     public DateTimeOffset? DeletedAt { get; set; }
     public bool CreatedBySync { get; init; }
     public DateTimeOffset? LastSyncedAt { get; set; }
+    public DateTimeOffset? ApproversUpdatedAt { get; set; }
     public required DateTimeOffset CreatedAt { get; init; }
     public required DateTimeOffset UpdatedAt { get; set; }
 }

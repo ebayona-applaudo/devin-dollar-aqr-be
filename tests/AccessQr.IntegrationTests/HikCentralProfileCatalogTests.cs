@@ -4,10 +4,13 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using AccessQr.Api.Configuration;
 using AccessQr.Catalogs.Commands;
 using AccessQr.Catalogs.Domain;
 using AccessQr.Catalogs.Persistence;
 using AccessQr.Catalogs.Queries;
+using AccessQr.CorporateDirectory;
+using AccessQr.CorporateDirectory.Fake;
 using AccessQr.IdentityAccess.Domain;
 using AccessQr.IdentityAccess.Persistence;
 using AccessQr.SharedKernel.Audit;
@@ -106,6 +109,9 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
             Assert.True(await db.Set<AuditRecord>().AnyAsync(row =>
                 row.EntityId == showroom.Id.ToString() && row.Action == "PROFILE_REACTIVATED"));
             await events.Reactivated(showroom.Id).WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Empty(await db.ProfileApprovers.ToListAsync());
+            Assert.Contains((await ReadAsync(client, "WITHOUT_MAIN")).Items,
+                row => row.Name == "Visitantes_SalaReuniones" && row.MainApprover == null && row.BackupApprover == null);
         }
         finally
         {
@@ -283,6 +289,160 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
     }
 
     [Fact]
+    public async Task Links_existing_account_when_assignment_uses_a_distinct_upn()
+    {
+        const string mail = "dc.host@dollarcity.com";
+        const string upn = "diego.castro@dollarcity.com";
+        await using var app = await StartAsync(configureServices: services =>
+            services.AddSingleton<ICorporateDirectory>(sp => new FakeCorporateDirectory(
+                sp.GetRequiredService<FakeCorporateDirectory>().Users.Select(user =>
+                    user.Mail == mail ? user with { UserPrincipalName = upn } : user).ToArray())));
+        using var client = await ClientAsync(app, Admin);
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        var identity = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var profile = Profile("fixture-upn", "UPN assignment");
+        db.HikCentralProfiles.Add(profile);
+        await db.SaveChangesAsync();
+        var account = await identity.Users.SingleAsync(row => row.Email == mail);
+
+        using var save = await client.PutAsJsonAsync($"{Path}/{profile.Id}/approvers", new { mainEmail = upn });
+        save.EnsureSuccessStatusCode();
+        var saved = (await save.Content.ReadFromJsonAsync<SavedProfileApprovers>())!;
+        Assert.Equal(account.Id, saved.Main.UserId);
+        Assert.Equal(mail, saved.Main.Email);
+        Assert.False(await identity.Users.AnyAsync(row => row.Email == upn));
+    }
+
+    [Fact]
+    public async Task Assigns_approvers_via_directory_audits_events_and_refreshes_catalog_without_email()
+    {
+        await using var app = await StartAsync(configureServices: services =>
+        {
+            services.AddSingleton<ApproverEventProbe>();
+            services.AddSingleton<ICorporateDirectory>(sp =>
+            {
+                var options = sp.GetRequiredService<IOptions<DirectoryOptions>>().Value;
+                var additional = DirectorySeed.Load(DirectorySeed.ResolvePath("directory-approver-camco.json"), options);
+                return new FakeCorporateDirectory([.. sp.GetRequiredService<FakeCorporateDirectory>().Users, .. additional]);
+            });
+        });
+        using var client = await ClientAsync(app, Admin);
+        using var limited = await ClientAsync(app, Limited);
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        var identity = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        await HikCentralDevelopmentSeed.ApplyAsync(db, scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
+            scope.ServiceProvider.GetRequiredService<IUtcClock>());
+
+        var directory = Assert.IsType<FakeCorporateDirectory>(app.Services.GetRequiredService<ICorporateDirectory>());
+        const string candidates = Path + "/approver-candidates?search=";
+        var found = (await client.GetFromJsonAsync<ApproverCandidates>(candidates + "approver"))!;
+        Assert.Equal(2, found.Total);
+        Assert.Equal(new[] { "approver.backup@dollarcity.com", "approver.main@dollarcity.com" },
+            found.Results.Select(row => row.Email));
+        Assert.False(Assert.Single((await client.GetFromJsonAsync<ApproverCandidates>(candidates + "ad.disabled"))!.Results).Enabled);
+        await Error(await client.GetAsync(candidates + "%20a%20"), HttpStatusCode.BadRequest, "QUERY_TOO_SHORT", "search");
+
+        var assigned = Assert.Single((await ReadAsync(client, "WITH_MAIN")).Items);
+        Assert.Equal("Visitantes_SalaReuniones", assigned.Name);
+        Assert.Equal("approver.main@dollarcity.com", assigned.MainApprover!.Email);
+        Assert.Equal("approver.backup@dollarcity.com", assigned.BackupApprover!.Email);
+        var unassigned = (await ReadAsync(client, "WITHOUT_MAIN")).Items;
+        var showroom = Assert.Single(unassigned, row => row.Name == "Visitantes_Showroom");
+        Assert.Null(showroom.MainApprover);
+        Assert.Equal("ad.disabled@dollarcity.com", showroom.BackupApprover!.Email);
+        var empty = Assert.Single(unassigned, row => row.MainApprover is null && row.BackupApprover is null);
+        var url = $"{Path}/{empty.Id}/approvers";
+        var probe = app.Services.GetRequiredService<ApproverEventProbe>();
+        using var noChanges = await client.PutAsJsonAsync($"{Path}/{assigned.Id}/approvers", new
+        {
+            mainEmail = assigned.MainApprover.Email, backupEmail = assigned.BackupApprover.Email, correlationId = "unchanged"
+        });
+        noChanges.EnsureSuccessStatusCode();
+        Assert.False(await db.Set<AuditRecord>().AnyAsync(row => row.CorrelationId == "unchanged"));
+
+        await Error(await limited.GetAsync(candidates + "approver"), HttpStatusCode.Forbidden, "FORBIDDEN", null);
+        await Error(await limited.PutAsJsonAsync(url, new { mainEmail = "dc.host@dollarcity.com" }),
+            HttpStatusCode.Forbidden, "FORBIDDEN", null);
+        Assert.Equal(2, await db.Set<AuditRecord>().CountAsync(row => row.Action == "ACCESS_DENIED"
+            && row.AfterJson!.Contains(Path)));
+        foreach (var (email, code) in new[]
+        {
+            ("visitante@gmail.com", "DOMAIN_NOT_ALLOWED"), ("someone@dollarcity.onmicrosoft.com", "DOMAIN_NOT_ALLOWED"),
+            ("ad.disabled@dollarcity.com", "USER_INACTIVE_IN_AD"), ("nobody@dollarcity.com", "USER_NOT_FOUND_IN_AD"),
+            ("", "MAIN_APPROVER_REQUIRED")
+        })
+            await Error(await client.PutAsJsonAsync(url, new { mainEmail = email }), HttpStatusCode.BadRequest, code, "mainEmail");
+        await Error(await client.PutAsJsonAsync(url, new { mainEmail = "dc.host@dollarcity.com", backupEmail = "DC.HOST@dollarcity.com" }),
+            HttpStatusCode.BadRequest, "MAIN_AND_BACKUP_ARE_IDENTICAL", "backupEmail");
+        foreach (var reason in Enum.GetValues<DirectoryUnavailableReason>())
+        {
+            directory.MakeUnavailable(reason);
+            await Error(await client.GetAsync(candidates + "approver"), HttpStatusCode.ServiceUnavailable, "DIRECTORY_UNAVAILABLE", null);
+            await Error(await client.PutAsJsonAsync(url, new { mainEmail = "dc.host@dollarcity.com" }),
+                HttpStatusCode.ServiceUnavailable, "DIRECTORY_UNAVAILABLE", null);
+        }
+        directory.MakeAvailable();
+        Assert.False(await db.ProfileApprovers.AnyAsync(row => row.ProfileId == empty.Id));
+        Assert.False(await db.Set<AuditRecord>().AnyAsync(row => row.EntityType == "PROFILE_APPROVERS"));
+
+        using var mail = new HttpClient { BaseAddress = fixtures.Keycloak.MailpitUrl };
+        var beforeMail = (await mail.GetFromJsonAsync<JsonElement>("/api/v1/messages")).GetProperty("total").GetInt32();
+        var host = await identity.Users.SingleAsync(row => row.Email == "dc.host@dollarcity.com");
+        using var save = await client.PutAsJsonAsync(url, new { mainEmail = host.Email, mainId = Guid.Empty, correlationId = "assign-main" });
+        save.EnsureSuccessStatusCode();
+        var saved = (await save.Content.ReadFromJsonAsync<SavedProfileApprovers>())!;
+        Assert.Equal(host.Id, saved.Main.UserId);
+        Assert.False(saved.EmailNotification);
+        Assert.Null(saved.Backup);
+        Assert.Equal("assign-main", saved.CorrelationId);
+        Assert.Equal(TimeSpan.Zero, saved.ApproversUpdatedAt.Offset);
+        var audit = await db.Set<AuditRecord>().SingleAsync(row => row.CorrelationId == saved.CorrelationId);
+        Assert.Equal("APPROVER_ASSIGNMENT", audit.Action);
+        Assert.Equal("PROFILE_APPROVERS", audit.EntityType);
+        Assert.Contains("\"main\":null", audit.BeforeJson);
+        Assert.Contains(host.Email, audit.AfterJson);
+        Assert.Contains(Admin, audit.AfterJson);
+        var message = await probe.Assigned.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(new ApproverAssigned(empty.Id, host.Id, host.Email, ApproverRole.Main, saved.CorrelationId), message);
+        Assert.Equal(beforeMail, (await mail.GetFromJsonAsync<JsonElement>("/api/v1/messages")).GetProperty("total").GetInt32());
+        var pinned = (await client.GetFromJsonAsync<HikCentralProfileListResult>($"{Path}?Section=WITH_MAIN&PinnedProfileId={assigned.Id}"))!;
+        Assert.Equal(new[] { assigned.Id, empty.Id }, pinned.Items.Select(row => row.Id));
+
+        const string camcoEmail = "aprobador.camco@camco.com.sv";
+        using var camco = await client.PutAsJsonAsync(url, new { mainEmail = camcoEmail, correlationId = "change-main" });
+        camco.EnsureSuccessStatusCode();
+        var account = await identity.Users.Include(row => row.Roles).SingleAsync(row => row.Email == camcoEmail);
+        Assert.Equal(UserOrigin.Dollarcity, account.Origin);
+        Assert.Equal(UserStatus.Active, account.Status);
+        Assert.Equal(7, account.Id.Version);
+        Assert.Equal("Seguridad", account.Department);
+        Assert.Null(account.BusinessCode);
+        Assert.Empty(account.Roles);
+        Assert.Equal(new ApproverRevoked(empty.Id, host.Id, host.Email, ApproverRole.Main, "change-main"),
+            await probe.Revoked.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+
+        var profile = await db.HikCentralProfiles.SingleAsync(row => row.Id == empty.Id);
+        profile.SyncState = HikCentralProfileSyncState.DeletedInHikCentral;
+        await db.SaveChangesAsync();
+        await Error(await client.PutAsJsonAsync(url, new { }), HttpStatusCode.NotFound, "PROFILE_NOT_FOUND", null);
+
+        static async Task Error(HttpResponseMessage response, HttpStatusCode status, string code, string? field)
+        {
+            using (response)
+            {
+                Assert.Equal(status, response.StatusCode);
+                var error = (await response.Content.ReadFromJsonAsync<ApiError>())!;
+                Assert.Equal(code, error.Error);
+                Assert.Equal(field, error.Field);
+                if (field is not null)
+                    Assert.Equal(new ApiFieldError(field, error.Message), Assert.Single(error.Fields));
+            }
+        }
+    }
+
+    [Fact]
     public async Task Lists_seed_and_live_updates_by_section_with_server_paging()
     {
         await using var app = await StartAsync();
@@ -338,6 +498,12 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
         var descending = await ReadAsync(client, "WITHOUT_MAIN&Page=2&PageSize=25&SortOrder=desc");
         Assert.Equal(new Pagination(2, 25, 33, 2), descending.Pagination);
         Assert.Equal("Test 08", descending.Items[0].Name);
+        var pin = extra[10].Id;
+        var pinnedFirst = await ReadAsync(client, $"WITHOUT_MAIN&PinnedProfileId={pin}");
+        var pinnedSecond = await ReadAsync(client, $"WITHOUT_MAIN&Page=2&PinnedProfileId={pin}");
+        Assert.Equal(pin, pinnedFirst.Items[0].Id);
+        Assert.Equal(new[] { pin }.Concat(extra.Select(row => row.Id).Where(id => id != pin)).Take(20),
+            pinnedFirst.Items.Concat(pinnedSecond.Items).Select(row => row.Id));
         var liveExempt = await ReadAsync(client, "NO_APPROVER_REQUIRED");
         Assert.Equal(new[] { "Bodega", "Molinete", " PLUMA " }, liveExempt.Items.Select(row => row.Name).OrderBy(name => name.Trim()));
         Assert.Empty((await ReadAsync(client, "WITH_MAIN")).Items);
@@ -487,4 +653,23 @@ public static class ProfileSyncEventHandler
                 && profile.SyncState == HikCentralProfileSyncState.Active, cancellationToken))
             ProfileSyncEvents.Completion(events.ReactivatedProfiles, message.ProfileId).TrySetResult();
     }
+}
+
+public sealed class ApproverEventProbe
+{
+    internal TaskCompletionSource<ApproverAssigned> Assigned { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    internal TaskCompletionSource<ApproverRevoked> Revoked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+}
+
+public static class ProfileApproverEventHandler
+{
+    public static async Task Handle(ApproverAssigned message, ApproverEventProbe probe, CatalogsDbContext db,
+        CancellationToken cancellationToken)
+    {
+        if (await db.ProfileApprovers.AnyAsync(row => row.ProfileId == message.ProfileId && row.UserId == message.UserId,
+                cancellationToken))
+            probe.Assigned.TrySetResult(message);
+    }
+
+    public static void Handle(ApproverRevoked message, ApproverEventProbe probe) => probe.Revoked.TrySetResult(message);
 }

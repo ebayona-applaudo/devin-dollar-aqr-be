@@ -289,13 +289,16 @@ public static class SyncHikCentralProfilesHandler
             {
                 profile.SyncState = HikCentralProfileSyncState.Active;
                 profile.DeletedAt = null;
+                profile.ApproversUpdatedAt = null;
                 added.Add(level.PrivilegeGroupName);
                 writer.Append(db, new AuditChange(actor, "PROFILE_REACTIVATED", nameof(HikCentralProfile),
                     profile.Id.ToString(), null, JsonSerializer.Serialize(new
                     {
                         profile.HikCentralId, name = level.PrivilegeGroupName
                     }, Json), command.OriginIp, command.CorrelationId));
-                await outbox.PublishAsync(new HikCentralProfileReactivated(profile.Id));
+                var reactivated = new HikCentralProfileReactivated(profile.Id);
+                await ClearReactivatedProfileApprovers.ApplyAsync(reactivated, db, token);
+                await outbox.PublishAsync(reactivated);
             }
             else if (profile.Name != level.PrivilegeGroupName || profile.Description != (level.Description ?? ""))
                 updated.Add(level.PrivilegeGroupName);
