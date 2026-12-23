@@ -14,7 +14,7 @@ public sealed class BackofficePermissionInventoryTests
         [("GET", "/api/v1/auth/password-links/{value}")] = "Anonymous lookup authorized by possession of the recovery link.",
         [("POST", "/api/v1/auth/password-links/{value}/password")] = "Anonymous password change authorized by a valid recovery link.",
         [("GET", "/api/v1/me/permissions")] = "Authenticated lookup of the caller's own permissions.",
-        [("GET", "/api/v1/options/{key}")] = "Fixed-value option lists are not data and are open to any signed-in user of either application.",
+        [("GET", "/api/v1/options/{key}")] = "Option lists expose shared reference values to signed-in users of either application.",
         [("*", "/health")] = "Infrastructure readiness check.",
         [("*", "/alive")] = "Infrastructure liveness check."
     };

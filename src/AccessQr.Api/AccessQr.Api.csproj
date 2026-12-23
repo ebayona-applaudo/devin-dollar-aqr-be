@@ -30,5 +30,7 @@
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
     <None Include="../../seed/accessqr-seed.json" Link="seed/accessqr-seed.json"
           CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Never" />
+    <None Include="../../seed/areas.json" Link="seed/areas.json"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
