@@ -33,6 +33,9 @@
   <data name="NOT_FOUND" xml:space="preserve"><value>The resource was not found.</value></data>
   <data name="OPTION_LIST_NOT_FOUND" xml:space="preserve"><value>The option list was not found.</value></data>
   <data name="BUILDING_NOT_FOUND" xml:space="preserve"><value>The building was not found.</value></data>
+  <data name="ROLE_NOT_FOUND" xml:space="preserve"><value>Role not found</value></data>
+  <data name="ROLE_ARCHIVED" xml:space="preserve"><value>Archived roles cannot be edited.</value></data>
+  <data name="ROLE_VERSION_CONFLICT" xml:space="preserve"><value>The role was updated by another user. Your changes cannot be saved</value></data>
   <data name="INVALID_TRANSITION" xml:space="preserve"><value>The building does not allow this status change.</value></data>
   <data name="CONFLICT" xml:space="preserve"><value>The request conflicts with the current state.</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>An unexpected error occurred.</value></data>

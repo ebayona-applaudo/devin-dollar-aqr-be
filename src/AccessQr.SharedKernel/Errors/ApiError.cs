@@ -10,7 +10,10 @@ public sealed class ResourceNotFoundException(string? code = null) : ApiExceptio
     public string? Code { get; } = code;
 }
 public sealed class InvalidTransitionException : ApiException;
-public sealed class StateConflictException : ApiException;
+public sealed class StateConflictException(string? code = null) : ApiException
+{
+    public string? Code { get; } = code;
+}
 public sealed class ForbiddenException : ApiException;
 public sealed class UnauthenticatedException : ApiException;
 public sealed class ServiceUnavailableException(string code) : ApiException

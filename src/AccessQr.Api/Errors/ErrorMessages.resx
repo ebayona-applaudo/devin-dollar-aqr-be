@@ -33,6 +33,9 @@
   <data name="NOT_FOUND" xml:space="preserve"><value>No se encontró el recurso.</value></data>
   <data name="OPTION_LIST_NOT_FOUND" xml:space="preserve"><value>No se encontró la lista de opciones.</value></data>
   <data name="BUILDING_NOT_FOUND" xml:space="preserve"><value>No se encontró el edificio.</value></data>
+  <data name="ROLE_NOT_FOUND" xml:space="preserve"><value>Rol no encontrado</value></data>
+  <data name="ROLE_ARCHIVED" xml:space="preserve"><value>Los roles archivados no pueden editarse.</value></data>
+  <data name="ROLE_VERSION_CONFLICT" xml:space="preserve"><value>El rol fue actualizado por otro usuario. Los cambios no pueden ser guardados</value></data>
   <data name="INVALID_TRANSITION" xml:space="preserve"><value>El edificio no admite este cambio de estado.</value></data>
   <data name="CONFLICT" xml:space="preserve"><value>La solicitud entra en conflicto con el estado actual.</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>Ocurrió un error inesperado.</value></data>

@@ -34,4 +34,12 @@ public sealed class BackofficeRole : Entity
     public DateTimeOffset UpdatedAt { get; private set; }
     public DateTimeOffset? ArchivedAt { get; private set; }
     public int Version { get; private set; } = 1;
+
+    public void Edit(string name, string description, DateTimeOffset updatedAt)
+    {
+        Name = name;
+        Description = description;
+        UpdatedAt = updatedAt.ToUniversalTime();
+        Version++;
+    }
 }

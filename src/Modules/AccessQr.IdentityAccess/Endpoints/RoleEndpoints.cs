@@ -50,6 +50,23 @@ public static class RoleEndpoints
             })
             .RequireBackofficePermission("ROLES_ADMINISTRATION:CREATE");
 
+        endpoints.MapGet("/api/v1/roles/{id:guid}", async (Guid id, IdentityAccessDbContext db,
+                CancellationToken cancellationToken) =>
+            TypedResults.Ok(await RoleDetails.ReadAsync(id, db, cancellationToken)))
+            .RequireBackofficePermission(ReadPermission);
+
+        endpoints.MapPatch("/api/v1/roles/{id:guid}", async (Guid id, EditRoleRequest request, HttpContext context,
+                GetEffectivePermissions permissions, IdentityAccessDbContext db, IAuditWriter audit, IUtcClock clock,
+                PermissionCacheEviction eviction, CancellationToken cancellationToken) =>
+            {
+                var actor = await permissions.HandleAsync(context.User.FindFirstValue("sub"),
+                    context.User.FindFirstValue("email"), cancellationToken);
+                var role = await EditRole.ExecuteAsync(id, request, actor.UserId, context.Connection.RemoteIpAddress?.ToString(),
+                    context.TraceIdentifier, db, audit, clock, eviction, cancellationToken);
+                return TypedResults.Ok(role);
+            })
+            .RequireBackofficePermission("ROLES_ADMINISTRATION:UPDATE");
+
         endpoints.MapGet("/api/v1/roles/permissions/catalog", async (IdentityAccessDbContext db,
                 CancellationToken cancellationToken) => TypedResults.Ok(await RolePermissionCatalog.ReadAsync(db, cancellationToken)))
             .RequireBackofficePermission(ReadPermission);
