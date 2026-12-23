@@ -2,6 +2,11 @@
 <root>
   <data name="SYNC_IN_PROGRESS" xml:space="preserve"><value>Una sincronización está en curso. Espere a que termine antes de intentar de nuevo.</value></data>
   <data name="HIKCENTRAL_UNEXPECTED_ERROR" xml:space="preserve"><value>Error durante sincronización. Contacta al administrador.</value></data>
+  <data name="HIKCENTRAL_UNREACHABLE" xml:space="preserve"><value>No se puede establecer conexión con HikCentral. Verifique la configuración de integración y vuelva a intentar.</value></data>
+  <data name="HIKCENTRAL_AUTH_FAILED" xml:space="preserve"><value>Error de autenticación con HikCentral. Las credenciales pueden estar expiradas. Contacte al administrador de sistemas.</value></data>
+  <data name="HIKCENTRAL_CONNECTION_INTERRUPTED" xml:space="preserve"><value>La conexión con HikCentral fue interrumpida. La sincronización no se completó. Vuelva a intentar.</value></data>
+  <data name="HIKCENTRAL_INVALID_RESPONSE" xml:space="preserve"><value>La respuesta de HikCentral es inválida. Verifique la configuración y vuelva a intentar.</value></data>
+  <data name="HIKCENTRAL_SYNC_TIMEOUT" xml:space="preserve"><value>La sincronización tardó demasiado. Vuelva a intentar.</value></data>
   <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
@@ -39,6 +44,7 @@
   <data name="VISIT_FORM_TYPE_REQUIRED" xml:space="preserve"><value>Debes seleccionar una opción</value></data>
   <data name="VISIT_FORM_CUSTOM_IMMUTABLE" xml:space="preserve"><value>El tipo de campo no puede cambiar una vez creado.</value></data>
   <data name="EXPORT_TOO_LARGE" xml:space="preserve"><value>La exportación supera el máximo de registros permitido. Aplique más filtros e intente de nuevo.</value></data>
+  <data name="LOGIN_HISTORY_EXPORT_TOO_LARGE" xml:space="preserve"><value>El resultado excede el máximo permitido para exportación. Aplique más filtros.</value></data>
   <data name="EXPORT_TIMEOUT" xml:space="preserve"><value>La exportación tardó demasiado. Aplique más filtros e intente de nuevo.</value></data>
   <data name="QUERY_TOO_SHORT" xml:space="preserve"><value>Ingresa al menos dos caracteres.</value></data>
   <data name="AD_EMPLOYEE_NOT_FOUND" xml:space="preserve"><value>Empleado no encontrado en el directorio corporativo. Verifique el correo e intente nuevamente.</value></data>

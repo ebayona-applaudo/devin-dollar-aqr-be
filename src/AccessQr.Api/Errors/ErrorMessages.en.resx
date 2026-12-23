@@ -2,6 +2,11 @@
 <root>
   <data name="SYNC_IN_PROGRESS" xml:space="preserve"><value>A synchronization is in progress. Wait for it to finish before trying again.</value></data>
   <data name="HIKCENTRAL_UNEXPECTED_ERROR" xml:space="preserve"><value>Error during synchronization. Contact the administrator.</value></data>
+  <data name="HIKCENTRAL_UNREACHABLE" xml:space="preserve"><value>Could not connect to HikCentral. Check the integration settings and try again.</value></data>
+  <data name="HIKCENTRAL_AUTH_FAILED" xml:space="preserve"><value>HikCentral authentication failed. The credentials may have expired. Contact the system administrator.</value></data>
+  <data name="HIKCENTRAL_CONNECTION_INTERRUPTED" xml:space="preserve"><value>The connection to HikCentral was interrupted. Synchronization did not complete. Try again.</value></data>
+  <data name="HIKCENTRAL_INVALID_RESPONSE" xml:space="preserve"><value>HikCentral returned an invalid response. Check the settings and try again.</value></data>
+  <data name="HIKCENTRAL_SYNC_TIMEOUT" xml:space="preserve"><value>Synchronization took too long. Try again.</value></data>
   <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
@@ -39,6 +44,7 @@
   <data name="VISIT_FORM_TYPE_REQUIRED" xml:space="preserve"><value>You must select an option</value></data>
   <data name="VISIT_FORM_CUSTOM_IMMUTABLE" xml:space="preserve"><value>The field type cannot change once created.</value></data>
   <data name="EXPORT_TOO_LARGE" xml:space="preserve"><value>The export exceeds the maximum number of records allowed. Apply more filters and try again.</value></data>
+  <data name="LOGIN_HISTORY_EXPORT_TOO_LARGE" xml:space="preserve"><value>The result exceeds the maximum allowed for export. Apply more filters.</value></data>
   <data name="EXPORT_TIMEOUT" xml:space="preserve"><value>The export took too long. Apply more filters and try again.</value></data>
   <data name="QUERY_TOO_SHORT" xml:space="preserve"><value>Enter at least two characters.</value></data>
   <data name="AD_EMPLOYEE_NOT_FOUND" xml:space="preserve"><value>Employee not found in the corporate directory. Check the email and try again.</value></data>
