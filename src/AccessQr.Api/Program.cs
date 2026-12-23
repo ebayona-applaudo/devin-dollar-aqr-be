@@ -6,6 +6,7 @@ using AccessQr.Api.HikCentral;
 using AccessQr.Api.History;
 using AccessQr.Api.Options;
 using AccessQr.Audit.Commands;
+using AccessQr.Catalogs.Commands;
 using AccessQr.CorporateDirectory;
 using AccessQr.IdentityAccess.Endpoints;
 using AccessQr.IdentityAccess.Permissions;
@@ -37,6 +38,7 @@ public partial class Program
         builder.Services.AddOptions<EmailOptions>().BindConfiguration(EmailOptions.Section);
         builder.Services.AddHostedService<LoginRecordPurgeBootstrap>();
         builder.Services.AddHostedService<KeycloakEventsBootstrap>();
+        builder.Services.AddHostedService<HikCentralProfileSyncScheduleBootstrap>();
         builder.Services.AddAccessQrErrors();
         builder.Services.AddOptionLists();
 

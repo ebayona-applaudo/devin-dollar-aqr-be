@@ -80,6 +80,7 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
         syncRun.Property(row => row.OriginIp).HasMaxLength(45);
         syncRun.Property(row => row.ErrorCode).HasMaxLength(128);
         syncRun.HasIndex(row => new { row.Result, row.EndedAt });
+        syncRun.HasIndex(row => row.ScheduledFor).IsUnique().HasFilter("[ScheduledFor] IS NOT NULL");
 
         var reason = modelBuilder.Entity<RejectionReason>();
         reason.Property(row => row.Code).HasMaxLength(100);
