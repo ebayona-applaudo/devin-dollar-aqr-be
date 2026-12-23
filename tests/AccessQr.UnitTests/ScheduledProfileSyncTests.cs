@@ -116,6 +116,8 @@ public sealed class ScheduledProfileSyncTests
             Calls++;
             return Task.CompletedTask;
         }
+
+        public Task RestoreMissingAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     private sealed class FixedOptions(HikCentralProfileSyncScheduleOptions value)

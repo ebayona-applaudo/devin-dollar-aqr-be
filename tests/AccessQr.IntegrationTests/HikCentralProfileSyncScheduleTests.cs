@@ -146,6 +146,21 @@ public sealed class HikCentralProfileSyncScheduleTests(BackendFixtures fixtures)
     }
 
     [Fact]
+    public async Task Periodic_check_keeps_the_occurrence_another_api_scheduled()
+    {
+        var database = fixtures.NewDatabase();
+        var stale = Occurrence(DateTimeOffset.UtcNow.AddHours(12));
+        var current = stale.AddHours(1);
+        await using var checking = await StartAsync(database, stale, checkInterval: TimeSpan.FromSeconds(1));
+        await using var changed = await StartAsync(database, current);
+        Assert.Equal([current], await PendingAsync(database));
+
+        await Task.Delay(TimeSpan.FromSeconds(3));
+
+        Assert.Equal([current], await PendingAsync(database));
+    }
+
+    [Fact]
     public async Task Two_apis_on_one_database_record_a_single_run_per_due_time()
     {
         var database = fixtures.NewDatabase();

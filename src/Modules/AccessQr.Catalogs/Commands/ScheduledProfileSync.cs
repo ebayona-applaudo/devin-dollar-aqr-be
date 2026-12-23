@@ -51,6 +51,8 @@ public sealed class HikCentralProfileSync(IMessageBus bus) : IHikCentralProfileS
 public interface IHikCentralProfileSyncScheduler
 {
     Task ScheduleNextAsync(CancellationToken cancellationToken);
+
+    Task RestoreMissingAsync(CancellationToken cancellationToken);
 }
 
 public sealed class HikCentralProfileSyncScheduler(
@@ -71,11 +73,7 @@ public sealed class HikCentralProfileSyncScheduler(
             : null;
 
         await using var scope = scopes.CreateAsyncScope();
-        var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
-        var builder = new SqlConnectionStringBuilder(db.Database.GetConnectionString()) { Pooling = false };
-        await using var connection = new SqlConnection(builder.ConnectionString);
-        await connection.OpenAsync(cancellationToken);
-        await AcquireAsync(connection, cancellationToken);
+        await using var connection = await OpenLockedAsync(scope, cancellationToken);
 
         await using var replace = new SqlCommand("""
             DELETE FROM [messaging].[wolverine_incoming_envelopes]
@@ -107,6 +105,47 @@ public sealed class HikCentralProfileSyncScheduler(
         var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
         await bus.ScheduleAsync(new RunScheduledProfileSync(dueAtUtc), dueAtUtc);
         logger.LogInformation("Next scheduled profile sync is due at {DueAtUtc:O}.", dueAtUtc);
+    }
+
+    public async Task RestoreMissingAsync(CancellationToken cancellationToken)
+    {
+        var settings = options.CurrentValue;
+        if (!settings.Enabled)
+            return;
+
+        await using var scope = scopes.CreateAsyncScope();
+        await using var connection = await OpenLockedAsync(scope, cancellationToken);
+        await using var count = new SqlCommand("""
+            SELECT COUNT(1) FROM [messaging].[wolverine_incoming_envelopes]
+            WHERE [message_type] = @type AND [status] = N'Scheduled';
+            """, connection);
+        count.Parameters.AddWithValue("@type", MessageType);
+        if (Convert.ToInt32(await count.ExecuteScalarAsync(cancellationToken)) > 0)
+            return;
+
+        var dueAtUtc = ProfileSyncSchedule.NextOccurrenceUtc(clock.UtcNow, settings.DailyTimeUtc);
+        var bus = scope.ServiceProvider.GetRequiredService<IMessageBus>();
+        await bus.ScheduleAsync(new RunScheduledProfileSync(dueAtUtc), dueAtUtc);
+        logger.LogWarning("No scheduled profile sync was pending; restored the one due at {DueAtUtc:O}.", dueAtUtc);
+    }
+
+    private static async Task<SqlConnection> OpenLockedAsync(AsyncServiceScope scope,
+        CancellationToken cancellationToken)
+    {
+        var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        var builder = new SqlConnectionStringBuilder(db.Database.GetConnectionString()) { Pooling = false };
+        var connection = new SqlConnection(builder.ConnectionString);
+        try
+        {
+            await connection.OpenAsync(cancellationToken);
+            await AcquireAsync(connection, cancellationToken);
+            return connection;
+        }
+        catch
+        {
+            await connection.DisposeAsync();
+            throw;
+        }
     }
 
     private static async Task AcquireAsync(SqlConnection connection, CancellationToken cancellationToken)
@@ -215,8 +254,8 @@ public sealed class HikCentralProfileSyncScheduleBootstrap(
 
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        await ScheduleAsync(cancellationToken);
-        _subscription = options.OnChange((_, _) => _ = ScheduleAsync(_stopping.Token));
+        await ScheduleAsync(scheduler.ScheduleNextAsync, cancellationToken);
+        _subscription = options.OnChange((_, _) => _ = ScheduleAsync(scheduler.ScheduleNextAsync, _stopping.Token));
         _checks = CheckPeriodicallyAsync(_stopping.Token);
     }
 
@@ -241,19 +280,19 @@ public sealed class HikCentralProfileSyncScheduleBootstrap(
         try
         {
             while (await timer.WaitForNextTickAsync(cancellationToken))
-                await ScheduleAsync(cancellationToken);
+                await ScheduleAsync(scheduler.RestoreMissingAsync, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
         }
     }
 
-    private async Task ScheduleAsync(CancellationToken cancellationToken)
+    private async Task ScheduleAsync(Func<CancellationToken, Task> schedule, CancellationToken cancellationToken)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            await scheduler.ScheduleNextAsync(cancellationToken);
+            await schedule(cancellationToken);
         }
         catch (Exception error) when (!cancellationToken.IsCancellationRequested)
         {
