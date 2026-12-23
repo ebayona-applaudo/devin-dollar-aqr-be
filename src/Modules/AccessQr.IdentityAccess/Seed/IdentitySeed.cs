@@ -61,10 +61,12 @@ public sealed record IdentitySeed(IReadOnlyList<SeedRole> BackofficeRoles, IRead
             {
                 if (!actions.TryGetValue((module.Id, seedAction.Action), out var action))
                 {
-                    action = new Permission(module.Id, seedAction.Action, seedAction.Label, order, seedAction.RequiredAction);
+                    action = new Permission(module.Id, seedAction.Action, seedAction.Label, order, seedAction.RequiredAction,
+                        seedAction.Description, seedAction.Group);
                     db.Permissions.Add(action);
                     Audit(nameof(Permission), action.Id,
-                        new { module.Code, action.Action, action.Label, action.Order, action.RequiredAction });
+                        new { module.Code, action.Action, action.Label, action.Order, action.RequiredAction,
+                            action.Description, action.Group });
                 }
                 catalog.Add($"{module.Code}:{action.Action}", action);
             }
@@ -158,7 +160,8 @@ public sealed record SeedRole(string Name, string Description, RoleStatus Status
 
 public sealed record SeedPermissionModule(string Code, string Name, IReadOnlyList<SeedPermission> Actions);
 
-public sealed record SeedPermission(string Action, string Label, string? RequiredAction);
+public sealed record SeedPermission(string Action, string Label, string? RequiredAction,
+    string Description = "", string? Group = null);
 
 public sealed record SeedUser(string Email, string GivenName, string Surname, string? Department,
     UserOrigin Origin, UserStatus Status, IReadOnlyList<string> BackofficeRoles);
