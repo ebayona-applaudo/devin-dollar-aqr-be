@@ -97,19 +97,34 @@ public sealed class ProfileApproverAssignments(CatalogsDbContext db, ICorporateD
         var candidates = new List<(string Email, DirectoryUser DirectoryUser)> { (mainEmail, mainDirectoryUser) };
         if (backupEmail is not null && backupDirectoryUser is not null)
             candidates.Add((backupEmail, backupDirectoryUser));
-        foreach (var (email, user) in candidates.OrderBy(candidate => candidate.Email, StringComparer.Ordinal))
+        var addresses = candidates.Select(candidate =>
+            (candidate.Email, User: candidate.DirectoryUser, Keys: AccountAddresses(candidate.DirectoryUser, candidate.Email)))
+            .ToArray();
+        var existingAccounts = new Dictionary<string, User>(StringComparer.Ordinal);
+        foreach (var address in addresses.SelectMany(candidate => candidate.Keys)
+                     .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
         {
             var account = await identity.Users.FromSql(
-                $"SELECT * FROM [identity_access].[Users] WITH (UPDLOCK, HOLDLOCK) WHERE [Email] = {email}")
+                $"SELECT * FROM [identity_access].[Users] WITH (UPDLOCK, HOLDLOCK) WHERE [Email] = {address}")
                 .SingleOrDefaultAsync(ct);
+            if (account is not null)
+                existingAccounts.Add(address, account);
+        }
+        foreach (var (email, user, keys) in addresses)
+        {
+            var account = keys.Select(address => existingAccounts.GetValueOrDefault(address))
+                .FirstOrDefault(existing => existing is not null);
             if (account is null)
             {
-                account = new User(email, user.GivenName ?? user.DisplayName, user.Surname ?? "", user.Department,
+                account = new User(keys[0], user.GivenName ?? user.DisplayName, user.Surname ?? "", user.Department,
                     UserOrigin.Dollarcity, UserStatus.Active, createdAt: now);
                 identity.Users.Add(account);
+                existingAccounts.Add(keys[0], account);
             }
             accounts.Add(email, account);
         }
+        if (backupEmail is not null && accounts[mainEmail].Id == accounts[backupEmail].Id)
+            throw Identical();
         await identity.SaveChangesAsync(ct);
 
         var stored = await db.ProfileApprovers.Where(row => row.ProfileId == profileId).ToDictionaryAsync(row => row.Role, ct);
@@ -177,6 +192,10 @@ public sealed class ProfileApproverAssignments(CatalogsDbContext db, ICorporateD
             || (user.Mail is { } mail && !Allowed(mail) && Allowed(upn))
             ? upn : user.Mail ?? upn;
     }
+
+    private string[] AccountAddresses(DirectoryUser user, string submittedEmail) =>
+        new[] { Normalize(user.Mail), Normalize(user.UserPrincipalName), submittedEmail }
+            .OfType<string>().Where(Allowed).Distinct(StringComparer.Ordinal).ToArray();
 
     private bool Allowed(string email) =>
         MailAddress.TryCreate(email, out var parsed) && parsed.Address == email && options.Value.IsApproverEmail(email);

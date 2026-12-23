@@ -222,6 +222,32 @@ public sealed class HikCentralProfileCatalogTests(BackendFixtures fixtures)
     }
 
     [Fact]
+    public async Task Links_existing_account_when_assignment_uses_a_distinct_upn()
+    {
+        const string mail = "dc.host@dollarcity.com";
+        const string upn = "diego.castro@dollarcity.com";
+        await using var app = await StartAsync(configureServices: services =>
+            services.AddSingleton<ICorporateDirectory>(sp => new FakeCorporateDirectory(
+                sp.GetRequiredService<FakeCorporateDirectory>().Users.Select(user =>
+                    user.Mail == mail ? user with { UserPrincipalName = upn } : user))));
+        using var client = await ClientAsync(app, Admin);
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CatalogsDbContext>();
+        var identity = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var profile = Profile("fixture-upn", "UPN assignment");
+        db.HikCentralProfiles.Add(profile);
+        await db.SaveChangesAsync();
+        var account = await identity.Users.SingleAsync(row => row.Email == mail);
+
+        using var save = await client.PutAsJsonAsync($"{Path}/{profile.Id}/approvers", new { mainEmail = upn });
+        save.EnsureSuccessStatusCode();
+        var saved = (await save.Content.ReadFromJsonAsync<SavedProfileApprovers>())!;
+        Assert.Equal(account.Id, saved.Main.UserId);
+        Assert.Equal(mail, saved.Main.Email);
+        Assert.False(await identity.Users.AnyAsync(row => row.Email == upn));
+    }
+
+    [Fact]
     public async Task Assigns_approvers_via_directory_audits_events_and_refreshes_catalog_without_email()
     {
         await using var app = await StartAsync(configureServices: services =>
