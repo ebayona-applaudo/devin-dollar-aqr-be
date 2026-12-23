@@ -47,9 +47,7 @@ public sealed class ProfileApproverAssignments(CatalogsDbContext db, ICorporateD
             throw new ProfileApproverValidationException("QUERY_TOO_SHORT", "search");
 
         var users = DirectorySearch.Order(result.Users).Select(user => new ApproverCandidate(user.Id,
-            user.DisplayName, string.Equals(query, user.UserPrincipalName, StringComparison.OrdinalIgnoreCase)
-                ? user.UserPrincipalName : user.Mail ?? user.UserPrincipalName, user.AccountEnabled))
-            .ToArray();
+            user.DisplayName, CandidateEmail(query, user), user.AccountEnabled)).ToArray();
         return new(users, users.Length);
     }
 
@@ -171,6 +169,14 @@ public sealed class ProfileApproverAssignments(CatalogsDbContext db, ICorporateD
 
     private static string? Normalize(string? email) =>
         string.IsNullOrWhiteSpace(email) ? null : email.Trim().ToLowerInvariant();
+
+    private string CandidateEmail(string query, DirectoryUser user)
+    {
+        var upn = user.UserPrincipalName;
+        return string.Equals(query, upn, StringComparison.OrdinalIgnoreCase)
+            || (user.Mail is { } mail && !Allowed(mail) && Allowed(upn))
+            ? upn : user.Mail ?? upn;
+    }
 
     private bool Allowed(string email) =>
         MailAddress.TryCreate(email, out var parsed) && parsed.Address == email && options.Value.IsApproverEmail(email);
