@@ -30,7 +30,7 @@ public sealed class ApiErrorMiddleware(RequestDelegate next, ILogger<ApiErrorMid
                 UnauthenticatedException => (StatusCodes.Status401Unauthorized, null),
                 ResourceNotFoundException notFound => (StatusCodes.Status404NotFound, notFound.Code),
                 InvalidTransitionException => (StatusCodes.Status400BadRequest, "INVALID_TRANSITION"),
-                StateConflictException => (StatusCodes.Status409Conflict, null),
+                StateConflictException conflict => (StatusCodes.Status409Conflict, conflict.Code),
                 ForbiddenException or BackofficePermissionDeniedException => (StatusCodes.Status403Forbidden, null),
                 ExportTooLargeException => (StatusCodes.Status422UnprocessableEntity, "EXPORT_TOO_LARGE"),
                 ExportTimeoutException => (StatusCodes.Status504GatewayTimeout, "EXPORT_TIMEOUT"),
