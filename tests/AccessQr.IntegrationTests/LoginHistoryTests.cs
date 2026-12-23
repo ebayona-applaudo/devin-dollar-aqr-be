@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text.Json;
 using AccessQr.Api.History;
 using AccessQr.Audit.Domain;
 using AccessQr.Audit.Persistence;
@@ -15,6 +17,7 @@ using AccessQr.SharedKernel.Persistence;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -26,7 +29,162 @@ public sealed class LoginHistoryTests(BackendFixtures fixtures, ITestOutputHelpe
     private const string Path = "/api/v1/login-history";
     private const string Admin = "sysadmin@dollarcity.com";
     private const string Limited = "bo.limited@dollarcity.com";
+    private const string ExportPath = Path + "/export";
+    private const string ExportAction = "LOGIN_HISTORY_CSV_EXPORT";
+    private const string ExportName = "HistorialInicioSesion";
+    private static readonly string[] CsvHeader =
+        ["Usuario (Código)", "Usuario (Nombre)", "Roles", "Plataforma", "Última sesión", "IP de origen"];
     private static readonly DateTimeOffset Start = new(2026, 12, 10, 14, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task Exports_all_matching_successes_in_list_order_with_local_time_and_one_audit_record()
+    {
+        await using var app = await StartAsync(new CountingWebAppUserCodeProvider());
+        await using var scope = app.Services.CreateAsyncScope();
+        var audit = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+        var admin = await scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>()
+            .Users.SingleAsync(user => user.Email == Admin);
+        for (var i = 0; i < 34; i++)
+            audit.LoginRecords.Add(Record(admin.Id, admin.Email, ["Supervisor", "Auditor"],
+                i < 23 ? LoginPlatforms.BackOffice : LoginPlatforms.WebApp, Start.AddMinutes(i / 2)));
+        audit.LoginRecords.AddRange(
+            Record(Guid.CreateVersion7(), "gone@dollarcity.com", ["=cmd|'/c calc'!A1"],
+                LoginPlatforms.BackOffice, Start, "+1"),
+            Record(admin.Id, admin.Email, [], LoginPlatforms.BackOffice, Start, result: "Credenciales inválidas"),
+            Record(admin.Id, admin.Email, [], LoginPlatforms.BackOffice, Start, result: "Cuenta bloqueada"));
+        await audit.SaveChangesAsync();
+        using var client = await ClientAsync(app, Admin);
+        client.DefaultRequestHeaders.Add("x-offset", "-6");
+        client.DefaultRequestHeaders.Add("Origin", "http://localhost:5173");
+        const string query = "?Platforms=BACKOFFICE&SortBy=loggedInAt&SortOrder=asc";
+        var before = DateTimeOffset.UtcNow;
+        using var response = await client.GetAsync(ExportPath + query + "&Page=2&PageSize=10&ignored=1");
+        var after = DateTimeOffset.UtcNow;
+        var (fileName, rows) = await CsvExportAssert.ReadAsync(response, ExportName, CsvHeader);
+        Assert.Equal(fileName, response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+        Assert.Contains("Content-Disposition", Assert.Single(response.Headers.GetValues("Access-Control-Expose-Headers")),
+            StringComparison.OrdinalIgnoreCase);
+        var stamp = DateTime.ParseExact(fileName[(ExportName.Length + 1)..^4], "yyyyMMdd_HHmmss", CultureInfo.InvariantCulture);
+        Assert.InRange(stamp, before.AddHours(-6).DateTime.AddSeconds(-1), after.AddHours(-6).DateTime);
+
+        var expected = new List<LoginHistoryItem>();
+        for (var page = 1; page <= 3; page++)
+            expected.AddRange((await ReadAsync(client, $"{query}&page={page}")).Items);
+        Assert.Equal(24, rows.Length);
+        Assert.Equal(expected.Select(row => new[]
+        {
+            string.IsNullOrEmpty(row.UserCode) ? row.Email : row.UserCode, row.UserName,
+            CsvExportAssert.Escaped(string.Join("; ", row.Roles)), "BackOffice",
+            row.LoggedInAt.ToOffset(TimeSpan.FromHours(-6)).ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture),
+            CsvExportAssert.Escaped(row.IpAddress)
+        }), rows);
+        Assert.Contains(rows, row => row[2] == "Supervisor; Auditor");
+        Assert.Equal(["gone@dollarcity.com", "", "'=cmd|'/c calc'!A1", "BackOffice", "2026-12-10 08:00:00", "'+1"],
+            rows.Single(row => row[0] == "gone@dollarcity.com"));
+
+        var entry = await audit.Set<AuditRecord>().AsNoTracking().SingleAsync(record => record.Action == ExportAction);
+        Assert.Equal(new JsonWebToken(client.DefaultRequestHeaders.Authorization!.Parameter!).Subject, entry.Actor);
+        Assert.Equal(TimeSpan.Zero, entry.OccurredAtUtc.Offset);
+        Assert.InRange(entry.OccurredAtUtc, before, after);
+        Assert.False(string.IsNullOrWhiteSpace(entry.IpAddress));
+        using var details = JsonDocument.Parse(entry.AfterJson!);
+        Assert.Equal("SUCCESS", details.RootElement.GetProperty("result").GetString());
+        Assert.Equal(24, details.RootElement.GetProperty("rowCount").GetInt32());
+        var parameters = details.RootElement.GetProperty("parameters");
+        Assert.Equal("BACKOFFICE", parameters.GetProperty("Platforms")[0].GetString());
+        Assert.Equal("loggedInAt", parameters.GetProperty("SortBy")[0].GetString());
+        Assert.Equal("asc", parameters.GetProperty("SortOrder")[0].GetString());
+        Assert.False(parameters.TryGetProperty("Page", out _));
+        Assert.False(parameters.TryGetProperty("PageSize", out _));
+        Assert.False(parameters.TryGetProperty("ignored", out _));
+        output.WriteLine($"GET {ExportPath}{query}&Page=2&PageSize=10 -> {(int)response.StatusCode} {fileName}; BOM, {rows.Length} rows. First row: {string.Join(",", rows[0])}");
+        output.WriteLine($"Audit {entry.Action}: {entry.AfterJson}");
+
+        foreach (var sort in new[] { "user", "roles", "ip" })
+        {
+            var sortedQuery = $"?SortBy={sort}&SortOrder=asc&PageSize=50";
+            var listed = (await ReadAsync(client, sortedQuery)).Items;
+            using var sortedResponse = await client.GetAsync(ExportPath + sortedQuery + "&Page=ignored");
+            var (_, sortedRows) = await CsvExportAssert.ReadAsync(sortedResponse, ExportName, CsvHeader);
+            Assert.Equal(listed.Select(row => (row.UserCode == "" ? row.Email : row.UserCode,
+                LoginHistoryPlatforms.FromCode(row.Platform), CsvExportAssert.Escaped(row.IpAddress))),
+                sortedRows.Select(row => (row[0], row[3], row[5])));
+        }
+    }
+
+    [Fact]
+    public async Task Exports_the_stored_platform_label_for_a_custom_platform()
+    {
+        const string platform = "Custom client";
+        await using var app = await StartAsync(new CountingWebAppUserCodeProvider());
+        await using var scope = app.Services.CreateAsyncScope();
+        var audit = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+        audit.LoginRecords.Add(Record(Guid.CreateVersion7(), "custom@dollarcity.com", [], platform, Start));
+        await audit.SaveChangesAsync();
+        using var client = await ClientAsync(app, Admin);
+
+        Assert.Equal(platform, Assert.Single((await ReadAsync(client)).Items).Platform);
+        using var response = await client.GetAsync(ExportPath);
+        var (_, rows) = await CsvExportAssert.ReadAsync(response, ExportName, CsvHeader);
+        Assert.Equal(platform, Assert.Single(rows)[3]);
+    }
+
+    [Fact]
+    public async Task Exports_only_headers_for_empty_results_and_audits_rejected_exports()
+    {
+        await using var app = await StartAsync(new CountingWebAppUserCodeProvider(), new() { ["Export:MaxRows"] = "20" });
+        await using var scope = app.Services.CreateAsyncScope();
+        var audit = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+        var id = Guid.CreateVersion7();
+        audit.LoginRecords.AddRange(Enumerable.Range(0, 35).Select(i =>
+            Record(id, "gone@dollarcity.com", [], LoginPlatforms.BackOffice, Start.AddMinutes(i))));
+        await audit.SaveChangesAsync();
+        using var client = await ClientAsync(app, Admin);
+
+        using var empty = await client.GetAsync(ExportPath + "?Ip=nomatch");
+        Assert.Empty((await CsvExportAssert.ReadAsync(empty, ExportName, CsvHeader)).Rows);
+        using var oversized = await client.GetAsync(ExportPath);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, oversized.StatusCode);
+        var error = (await oversized.Content.ReadFromJsonAsync<ApiError>())!;
+        Assert.Equal("EXPORT_TOO_LARGE", error.Error);
+        Assert.Equal("El resultado excede el máximo permitido para exportación. Aplique más filtros.", error.Message);
+        using var invalid = await client.GetAsync(ExportPath + "?Platforms=other");
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        Assert.Equal("platforms", (await invalid.Content.ReadFromJsonAsync<ApiError>())!.Field);
+
+        var entries = await audit.Set<AuditRecord>().Where(record => record.Action == ExportAction).ToArrayAsync();
+        Assert.Equal(3, entries.Length);
+        Assert.Equal(["ERROR", "SUCCESS", "TOO_LARGE"], entries.Select(entry =>
+        {
+            using var details = JsonDocument.Parse(entry.AfterJson!);
+            Assert.Equal(0, details.RootElement.GetProperty("rowCount").GetInt32());
+            return details.RootElement.GetProperty("result").GetString();
+        }).Order());
+    }
+
+    [Fact]
+    public async Task Audits_a_timed_out_export_before_returning_the_shared_error()
+    {
+        var codes = new CountingWebAppUserCodeProvider { Delay = TimeSpan.FromSeconds(10) };
+        await using var app = await StartAsync(codes, new() { ["Export:TimeoutSeconds"] = "1" });
+        await using var scope = app.Services.CreateAsyncScope();
+        var audit = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+        var tenant = await scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>()
+            .Users.SingleAsync(user => user.Email == "tenant.admin@example.com");
+        audit.LoginRecords.Add(Record(tenant.Id, tenant.Email, [], LoginPlatforms.WebApp, Start));
+        await audit.SaveChangesAsync();
+        using var client = await ClientAsync(app, Admin);
+
+        using var response = await client.GetAsync(ExportPath + "?User=Teresa");
+        Assert.Equal(HttpStatusCode.GatewayTimeout, response.StatusCode);
+        var error = (await response.Content.ReadFromJsonAsync<ApiError>())!;
+        Assert.Equal("EXPORT_TIMEOUT", error.Error);
+        Assert.Equal("La exportación tardó demasiado. Aplique más filtros e intente de nuevo.", error.Message);
+        var entry = await audit.Set<AuditRecord>().SingleAsync(record => record.Action == ExportAction);
+        using var details = JsonDocument.Parse(entry.AfterJson!);
+        Assert.Equal("TIMEOUT", details.RootElement.GetProperty("result").GetString());
+        Assert.Equal(0, details.RootElement.GetProperty("rowCount").GetInt32());
+    }
 
     [Fact]
     public async Task Lists_successful_sign_ins_from_both_platforms_newest_first_with_resolved_users()
@@ -254,7 +412,7 @@ public sealed class LoginHistoryTests(BackendFixtures fixtures, ITestOutputHelpe
 
         using var denied = await client.GetAsync($"{Path}?pageSize=20&sortBy=email");
         await AssertDeniedAsync(denied, "No tiene permiso para ver el historial de inicios de sesión.");
-        foreach (var endpoint in new[] { "/user-options?query=a", "/role-options" })
+        foreach (var endpoint in new[] { "/user-options?query=a", "/role-options", "/export?sortBy=email" })
         {
             using var deniedOptions = await client.GetAsync(Path + endpoint);
             await AssertDeniedAsync(deniedOptions, "No tiene permiso para ver el historial de inicios de sesión.");
@@ -265,14 +423,20 @@ public sealed class LoginHistoryTests(BackendFixtures fixtures, ITestOutputHelpe
         await AssertDeniedAsync(englishDenied, "You do not have permission to view the sign-in history.");
         Assert.True(await db.Set<AuditRecord>().AnyAsync(record => record.Actor == limited.Id.ToString()
             && record.Action == "ACCESS_DENIED" && record.AfterJson!.Contains(Path)));
+        Assert.True(await db.Set<AuditRecord>().AnyAsync(record => record.Actor == limited.Id.ToString()
+            && record.Action == "ACCESS_DENIED" && record.AfterJson!.Contains(ExportPath)));
+        Assert.False(await db.Set<AuditRecord>().AnyAsync(record => record.Action == ExportAction));
         output.WriteLine($"Without HISTORY:READ_LOGIN_HISTORY: GET {Path}?pageSize=20 -> {(int)denied.StatusCode} {await denied.Content.ReadAsStringAsync()}");
     }
 
-    private Task<WebApplication> StartAsync(CountingWebAppUserCodeProvider codes) =>
-        BackendHost.StartAsync(fixtures.NewDatabase(),
-            settings: new Dictionary<string, string?> { ["Auth:Authority"] = fixtures.Keycloak.Authority },
+    private Task<WebApplication> StartAsync(CountingWebAppUserCodeProvider codes, Dictionary<string, string?>? settings = null)
+    {
+        settings ??= new();
+        settings["Auth:Authority"] = fixtures.Keycloak.Authority;
+        return BackendHost.StartAsync(fixtures.NewDatabase(), settings: settings,
             useTestServer: false, mapEndpoints: app => app.MapLoginHistoryEndpoints(),
             configureServices: services => services.AddOptionLists().AddSingleton<IWebAppUserCodeProvider>(codes));
+    }
 
     private async Task<HttpClient> ClientAsync(WebApplication app, string email)
     {
@@ -317,18 +481,20 @@ public sealed class LoginHistoryTests(BackendFixtures fixtures, ITestOutputHelpe
     {
         private readonly List<UserCodedAssignment> _assignments = [];
 
+        public TimeSpan Delay { get; init; }
         public int Calls { get; private set; }
         public IReadOnlyCollection<Guid> LastUserIds { get; private set; } = [];
 
         public void Add(Guid userId, string code) => _assignments.Add(new UserCodedAssignment(userId, code));
 
-        public Task<IReadOnlyList<UserCodedAssignment>> GetCodesAsync(
+        public async Task<IReadOnlyList<UserCodedAssignment>> GetCodesAsync(
             IReadOnlyCollection<Guid> userIds, CancellationToken cancellationToken = default)
         {
             Calls++;
             LastUserIds = userIds.ToArray();
-            return Task.FromResult<IReadOnlyList<UserCodedAssignment>>(
-                _assignments.Where(assignment => userIds.Contains(assignment.UserId)).ToArray());
+            if (Delay > TimeSpan.Zero)
+                await Task.Delay(Delay, cancellationToken);
+            return _assignments.Where(assignment => userIds.Contains(assignment.UserId)).ToArray();
         }
     }
 }

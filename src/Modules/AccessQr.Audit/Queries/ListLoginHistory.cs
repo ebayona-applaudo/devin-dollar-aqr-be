@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.CompilerServices;
 using AccessQr.Audit.Domain;
 using AccessQr.Audit.Persistence;
 using AccessQr.SharedKernel.Audit;
@@ -54,6 +55,67 @@ public static class ListLoginHistoryHandler
     public static async Task<LoginHistoryResult> Handle(ListLoginHistory request, AuditDbContext db,
         ILoginHistoryUserLookup users, ILoginHistoryRoleNames roleNames, CancellationToken cancellationToken)
     {
+        var (records, resolved) = await FilterAsync(request, db, users, cancellationToken);
+        var (pagination, page) = request.Page.SortBy?.ToLowerInvariant() switch
+        {
+            "user" => await ReadUserSortedAsync(records, request.Page,
+                resolved ??= await ResolveDistinctAsync(records, users, cancellationToken), cancellationToken),
+            "roles" => await ReadRoleSortedAsync(db, records, request.Page, cancellationToken),
+            _ => await ListQuery.ReadAsync(records, request.Page, Sorts, "loggedInAt", true,
+                record => record.Id, cancellationToken)
+        };
+        if (page.Length == 0)
+            return new LoginHistoryResult(pagination, []);
+
+        resolved ??= await users.ResolveAsync(page.Where(record => record.UserId is not null)
+            .DistinctBy(record => (record.UserId, record.Platform))
+            .Select(record => new LoginHistoryUserQuery(record.UserId!.Value, record.Platform, record.Email))
+            .ToArray(), cancellationToken);
+        var currentRoles = await RoleNamesAsync(roleNames, cancellationToken);
+        return new LoginHistoryResult(pagination, page.Select(record => Map(record, resolved, currentRoles)).ToArray());
+    }
+
+    public static async Task<(int Count, IAsyncEnumerable<LoginHistoryItem> Rows)> PrepareExportAsync(
+        ListLoginHistory request, AuditDbContext db, ILoginHistoryUserLookup users, ILoginHistoryRoleNames roleNames,
+        CancellationToken cancellationToken)
+    {
+        var (records, resolved) = await FilterAsync(request, db, users, cancellationToken);
+        var count = await records.CountAsync(cancellationToken);
+        return (count, count == 0 ? AsyncEnumerable.Empty<LoginHistoryItem>()
+            : ReadExportRowsAsync(request.Page, db, records, resolved, users, roleNames));
+    }
+
+    private static async IAsyncEnumerable<LoginHistoryItem> ReadExportRowsAsync(ListPage sort, AuditDbContext db,
+        IQueryable<LoginRecord> records, IReadOnlyDictionary<(Guid, string), LoginHistoryUserInfo>? resolved,
+        ILoginHistoryUserLookup users, ILoginHistoryRoleNames roleNames,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        resolved ??= await ResolveDistinctAsync(records, users, cancellationToken);
+        var currentRoles = await RoleNamesAsync(roleNames, cancellationToken);
+        if (string.Equals(sort.SortBy, "user", StringComparison.OrdinalIgnoreCase))
+        {
+            var (_, ids) = await ReadUserIdsAsync(records, sort with { PageSize = int.MaxValue }, resolved, cancellationToken);
+            foreach (var batch in ids.Chunk(1000))
+            {
+                var selected = await records.Where(record => EF.Parameter(batch).Contains(record.Id))
+                    .ToDictionaryAsync(record => record.Id, cancellationToken);
+                foreach (var id in batch)
+                    if (selected.TryGetValue(id, out var record))
+                        yield return Map(record, resolved, currentRoles, usePlatformCode: false);
+            }
+            yield break;
+        }
+
+        var ordered = string.Equals(sort.SortBy, "roles", StringComparison.OrdinalIgnoreCase)
+            ? OrderByRole(db, records, sort.Descending)
+            : ListQuery.Order(records, sort, Sorts, "loggedInAt", true, record => record.Id);
+        await foreach (var record in ordered.AsAsyncEnumerable().WithCancellation(cancellationToken))
+            yield return Map(record, resolved, currentRoles, usePlatformCode: false);
+    }
+
+    private static async Task<(IQueryable<LoginRecord>, IReadOnlyDictionary<(Guid, string), LoginHistoryUserInfo>?)>
+        FilterAsync(ListLoginHistory request, AuditDbContext db, ILoginHistoryUserLookup users, CancellationToken cancellationToken)
+    {
         var records = SuccessfulRecords(db, request.Role)
             .WhereFixedValues(record => record.Platform, request.Platforms)
             .WhereRange(record => record.OccurredAtUtc, request.From, request.To)
@@ -76,35 +138,27 @@ public static class ListLoginHistoryHandler
                      (record.Platform == LoginPlatforms.WebApp && EF.Parameter(webApp).Contains(record.UserId.Value)))));
         }
 
-        var (pagination, page) = request.Page.SortBy?.ToLowerInvariant() switch
-        {
-            "user" => await ReadUserSortedAsync(records, request.Page,
-                resolved ??= await ResolveDistinctAsync(records, users, cancellationToken), cancellationToken),
-            "roles" => await ReadRoleSortedAsync(db, records, request.Page, cancellationToken),
-            _ => await ListQuery.ReadAsync(records, request.Page, Sorts, "loggedInAt", true,
-                record => record.Id, cancellationToken)
-        };
-        if (page.Length == 0)
-            return new LoginHistoryResult(pagination, []);
+        return (records, resolved);
+    }
 
-        resolved ??= await users.ResolveAsync(page.Where(record => record.UserId is not null)
-            .DistinctBy(record => (record.UserId, record.Platform))
-            .Select(record => new LoginHistoryUserQuery(record.UserId!.Value, record.Platform, record.Email))
-            .ToArray(), cancellationToken);
-        var currentRoles = (await roleNames.GetCurrentNamesAsync(cancellationToken))
+    private static async Task<Dictionary<string, string>> RoleNamesAsync(
+        ILoginHistoryRoleNames roleNames, CancellationToken cancellationToken) =>
+        (await roleNames.GetCurrentNamesAsync(cancellationToken))
             .DistinctBy(name => name, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(name => name, StringComparer.OrdinalIgnoreCase);
 
-        return new LoginHistoryResult(pagination, page.Select(record =>
-        {
-            var user = GetUser(resolved, record);
-            var roles = record.GetRoles()
-                .Select(role => currentRoles.GetValueOrDefault(role.Trim(), role))
-                .ToArray();
-            return new LoginHistoryItem(record.Id, record.UserId, user?.Code ?? string.Empty, user?.DisplayName ?? string.Empty,
-                record.Email, roles, LoginHistoryPlatforms.ToCode(record.Platform), record.OccurredAtUtc,
-                record.IpAddress ?? string.Empty);
-        }).ToArray());
+    private static LoginHistoryItem Map(LoginRecord record,
+        IReadOnlyDictionary<(Guid, string), LoginHistoryUserInfo> resolved, IReadOnlyDictionary<string, string> currentRoles,
+        bool usePlatformCode = true)
+    {
+        var user = GetUser(resolved, record);
+        var roles = record.GetRoles()
+            .Select(role => currentRoles.GetValueOrDefault(role.Trim(), role))
+            .ToArray();
+        return new LoginHistoryItem(record.Id, record.UserId, user?.Code ?? string.Empty, user?.DisplayName ?? string.Empty,
+            record.Email, roles, usePlatformCode ? LoginHistoryPlatforms.ToCode(record.Platform) : record.Platform,
+            record.OccurredAtUtc,
+            record.IpAddress ?? string.Empty);
     }
 
     internal static IQueryable<LoginRecord> SuccessfulRecords(AuditDbContext db, string? role = null)
@@ -149,11 +203,23 @@ public static class ListLoginHistoryHandler
         IQueryable<LoginRecord> records, ListPage page,
         IReadOnlyDictionary<(Guid, string), LoginHistoryUserInfo> resolved, CancellationToken cancellationToken)
     {
+        var (total, ids) = await ReadUserIdsAsync(records, page, resolved, cancellationToken);
+        if (ids.Length == 0)
+            return (Paginate(page, total), []);
+        var selected = await records.Where(record => ids.Contains(record.Id))
+            .ToDictionaryAsync(record => record.Id, cancellationToken);
+        return (Paginate(page, total), ids.Where(selected.ContainsKey).Select(id => selected[id]).ToArray());
+    }
+
+    private static async Task<(int Total, Guid[] Ids)> ReadUserIdsAsync(
+        IQueryable<LoginRecord> records, ListPage page,
+        IReadOnlyDictionary<(Guid, string), LoginHistoryUserInfo> resolved, CancellationToken cancellationToken)
+    {
         var candidates = await records.Select(record => new { record.Id, record.Email, record.UserId, record.Platform })
             .ToArrayAsync(cancellationToken);
         var offset = (long)(page.Page - 1) * page.PageSize;
         if (offset >= candidates.Length)
-            return (Paginate(page, candidates.Length), []);
+            return (candidates.Length, []);
 
         string DisplayedValue(Guid? id, string platform, string email) =>
             id is { } userId && resolved.GetValueOrDefault((userId, platform)) is { Code.Length: > 0 } user
@@ -162,9 +228,7 @@ public static class ListLoginHistoryHandler
         var keyed = candidates.Select(row => (row.Id, Key: UserSortKey.Create(DisplayedValue(row.UserId, row.Platform, row.Email))));
         var ordered = page.Descending ? keyed.OrderByDescending(row => row.Key) : keyed.OrderBy(row => row.Key);
         var ids = ordered.ThenBy(row => row.Id).Skip((int)offset).Take(page.PageSize).Select(row => row.Id).ToArray();
-        var selected = await records.Where(record => ids.Contains(record.Id))
-            .ToDictionaryAsync(record => record.Id, cancellationToken);
-        return (Paginate(page, candidates.Length), ids.Where(selected.ContainsKey).Select(id => selected[id]).ToArray());
+        return (candidates.Length, ids);
     }
 
     private static async Task<(Pagination, LoginRecord[])> ReadRoleSortedAsync(AuditDbContext db,
@@ -175,6 +239,13 @@ public static class ListLoginHistoryHandler
         if (offset >= total)
             return (Paginate(page, total), []);
 
+        var items = await OrderByRole(db, records, page.Descending)
+            .Skip((int)offset).Take(page.PageSize).ToArrayAsync(cancellationToken);
+        return (Paginate(page, total), items);
+    }
+
+    private static IQueryable<LoginRecord> OrderByRole(AuditDbContext db, IQueryable<LoginRecord> records, bool descending)
+    {
         var keys = db.Database.SqlQuery<RoleSortKey>($"""
             SELECT r.Id, COALESCE((
                 SELECT MIN(snapshot.[value] COLLATE Latin1_General_100_CI_AS)
@@ -185,10 +256,8 @@ public static class ListLoginHistoryHandler
         var rows = from record in records
                    join key in keys on record.Id equals key.Id
                    select new { Record = record, key.LowestRole };
-        var ordered = page.Descending ? rows.OrderByDescending(row => row.LowestRole) : rows.OrderBy(row => row.LowestRole);
-        var items = await ordered.ThenBy(row => row.Record.Id).Skip((int)offset).Take(page.PageSize)
-            .Select(row => row.Record).ToArrayAsync(cancellationToken);
-        return (Paginate(page, total), items);
+        var ordered = descending ? rows.OrderByDescending(row => row.LowestRole) : rows.OrderBy(row => row.LowestRole);
+        return ordered.ThenBy(row => row.Record.Id).Select(row => row.Record);
     }
 
     private sealed record RoleSortKey(Guid Id, string LowestRole);

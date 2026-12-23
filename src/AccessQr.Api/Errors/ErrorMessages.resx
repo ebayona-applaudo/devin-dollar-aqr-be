@@ -39,6 +39,7 @@
   <data name="VISIT_FORM_TYPE_REQUIRED" xml:space="preserve"><value>Debes seleccionar una opción</value></data>
   <data name="VISIT_FORM_CUSTOM_IMMUTABLE" xml:space="preserve"><value>El tipo de campo no puede cambiar una vez creado.</value></data>
   <data name="EXPORT_TOO_LARGE" xml:space="preserve"><value>La exportación supera el máximo de registros permitido. Aplique más filtros e intente de nuevo.</value></data>
+  <data name="LOGIN_HISTORY_EXPORT_TOO_LARGE" xml:space="preserve"><value>El resultado excede el máximo permitido para exportación. Aplique más filtros.</value></data>
   <data name="EXPORT_TIMEOUT" xml:space="preserve"><value>La exportación tardó demasiado. Aplique más filtros e intente de nuevo.</value></data>
   <data name="LINK_USED" xml:space="preserve"><value>Este enlace ya fue utilizado</value></data>
   <data name="LINK_EXPIRED" xml:space="preserve"><value>El enlace de acceso ha expirado</value></data>
