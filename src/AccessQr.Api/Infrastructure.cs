@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using System.Reflection;
+using AccessQr.Api.Authentication;
 using AccessQr.Api.Configuration;
 using AccessQr.Audit.Commands;
 using AccessQr.Audit.Persistence;
@@ -20,6 +21,7 @@ using AccessQr.Notifications.Persistence;
 using AccessQr.People.Persistence;
 using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.Csv;
+using AccessQr.SharedKernel.Options;
 using AccessQr.SharedKernel.Persistence;
 using AccessQr.SharedKernel.Time;
 using AccessQr.SharedKernel.Validation;
@@ -29,6 +31,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Net.Http.Headers;
+using OpenTelemetry.Instrumentation.AspNetCore;
 using Wolverine;
 using Wolverine.EntityFrameworkCore;
 using Wolverine.SqlServer;
@@ -61,9 +64,27 @@ public static class Infrastructure
         });
         var allowedOrigins = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>()
             ?? (builder.Environment.IsDevelopment() ? ["http://localhost:5173", "http://localhost:5174"] : []);
-        builder.Services.AddCors(options => options.AddDefaultPolicy(policy =>
-            policy.WithOrigins(allowedOrigins).AllowAnyMethod().AllowAnyHeader()
-                .WithExposedHeaders(HeaderNames.ContentDisposition)));
+        var keycloakOrigin = builder.Configuration["Cors:KeycloakOrigin"]
+            ?? (Uri.TryCreate(builder.Configuration["Auth:Authority"], UriKind.Absolute, out var issuer)
+                ? issuer.GetLeftPart(UriPartial.Authority) : null);
+        builder.Services.AddCors(options =>
+        {
+            options.AddDefaultPolicy(policy => policy.WithOrigins(allowedOrigins).AllowAnyMethod().AllowAnyHeader()
+                .WithExposedHeaders(HeaderNames.ContentDisposition));
+            options.AddPolicy(PasswordLinkEndpoints.RecoveryCors, policy =>
+            {
+                if (keycloakOrigin is not null)
+                    policy.WithOrigins(keycloakOrigin);
+                policy.WithMethods(HttpMethods.Post).AllowAnyHeader();
+            });
+        });
+        builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
+        builder.Services.PostConfigure<AspNetCoreTraceInstrumentationOptions>(options =>
+        {
+            var previousFilter = options.Filter;
+            options.Filter = context => !context.Request.Path.StartsWithSegments(PasswordLinkEndpoints.Prefix)
+                && (previousFilter?.Invoke(context) ?? true);
+        });
         builder.Services.Configure<ForwardedHeadersOptions>(options =>
         {
             options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
@@ -134,13 +155,48 @@ public static class Infrastructure
             .ValidateOnStart();
         builder.Services.AddMemoryCache();
         builder.Services.AddSingleton<PermissionCache>();
+        builder.Services.AddScoped<PasswordLinks>();
+        builder.Services.AddScoped<IPasswordLinkLoginAudit, PasswordLinkLoginAudit>();
+        builder.Services.AddOptions<PasswordLinkOptions>().BindConfiguration("PasswordLinks")
+            .Configure(options => options.WebAppBaseUrl = builder.Configuration["WebApp:BaseUrl"]
+                ?? builder.Configuration["Email:WebAppBaseUrl"] ?? "")
+            .Validate(options => options.MaxResetRequestsPerIp > 0 && options.ResetIpWindow > TimeSpan.Zero
+                && options.MaxResetLinksPerEmail > 0 && options.ResetEmailWindow > TimeSpan.Zero,
+                "Password reset rate limits and windows must be positive.")
+            .ValidateOnStart();
+        builder.Services.AddPasswordResetRateLimit();
+        builder.Services.AddOptions<KeycloakAccountOptions>().Configure(options =>
+        {
+            options.Authority = builder.Configuration["Auth:Authority"] ?? "";
+            options.BackendClientSecret = builder.Configuration["Keycloak:BackendClientSecret"] ?? "";
+        });
+        builder.Services.AddSingleton<IKeycloakAccounts, KeycloakAccounts>();
+        var accountsClient = builder.Services.AddHttpClient(KeycloakAccounts.ClientName,
+                client => client.Timeout = TimeSpan.FromSeconds(8))
+            .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
+            .RemoveAllLoggers();
+#pragma warning disable EXTEXP0001
+        accountsClient.RemoveAllResilienceHandlers();
+#pragma warning restore EXTEXP0001
         builder.Services.AddScoped<PermissionCacheEviction>();
         builder.Services.AddScoped<GetEffectivePermissions>();
         builder.Services.AddModuleDbContext<AuditDbContext>(connectionString, AuditDbContext.Schema);
         builder.Services.AddModuleDbContext<IdentityAccessDbContext>(connectionString, IdentityAccessDbContext.Schema);
         builder.Services.AddModuleDbContext<CatalogsDbContext>(connectionString, CatalogsDbContext.Schema);
+        builder.Services.AddHostedService<AreaSeedStartup>();
+        builder.Services.AddScoped<ListAreas>();
+        builder.Services.AddScoped<GetProfileAreas>();
+        builder.Services.AddScoped<IOptionListProvider, AreaOptionListProvider>();
         builder.Services.AddScoped<GetVisitFormConfiguration>();
         builder.Services.AddScoped<ListHikCentralProfiles>();
+        builder.Services.AddOptions<HikCentralProfileSyncOptions>()
+            .BindConfiguration(HikCentralProfileSyncOptions.Section)
+            .Validate(options => options.TimeLimitSeconds > 0 && options.TimeLimitSeconds <= 4_294_967
+                && options.MaxResponseBytes > 0 && options.PageSize > 0,
+                "HikCentral profile sync settings must be positive and the time limit must be a valid timer duration.")
+            .Validate(options => options.AccessLevelType == 2,
+                "Only visitor access levels (type 2) can be synchronized.")
+            .ValidateOnStart();
         builder.Services.AddScoped<GetActiveRejectionReasons>();
         builder.Services.AddScoped<SaveVisitFormConfiguration>();
         builder.Services.AddScoped<ChangeBuildingStatus>();

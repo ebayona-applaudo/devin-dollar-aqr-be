@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -9,6 +10,7 @@ using AccessQr.IdentityAccess.Permissions;
 using AccessQr.IdentityAccess.Persistence;
 using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.Errors;
+using AccessQr.SharedKernel.Options;
 using AccessQr.SharedKernel.Persistence;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
@@ -122,6 +124,117 @@ public sealed class LoginHistoryTests(BackendFixtures fixtures, ITestOutputHelpe
     }
 
     [Fact]
+    public async Task Filters_sorts_and_suggests_from_successful_sign_ins()
+    {
+        var codes = new CountingWebAppUserCodeProvider();
+        await using var app = await StartAsync(codes);
+        await using var scope = app.Services.CreateAsyncScope();
+        var audit = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+        var identity = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var dual = await identity.Users.SingleAsync(user => user.Email == "dual.role@dollarcity.com");
+        var building = await identity.Users.SingleAsync(user => user.Email == "building.admin@dollarcity.com");
+        var tenant = await identity.Users.SingleAsync(user => user.Email == "tenant.admin@example.com");
+        codes.Add(dual.Id, "DC-001");
+        codes.Add(building.Id, "ADM-1000");
+        codes.Add(tenant.Id, "ADM-999");
+        var adminRole = Record(building.Id, building.Email, ["Administrador de edificio"], LoginPlatforms.WebApp,
+            Start.AddHours(-10.5), "203.0.113.8");
+        var auditor = Record(tenant.Id, tenant.Email, ["Supervisor", "Auditor"], LoginPlatforms.WebApp, Start);
+        var host = Record(dual.Id, dual.Email, ["Bodega"], LoginPlatforms.WebApp, Start);
+        var approver = Record(dual.Id, dual.Email, ["Supervisor", "Aprobador", "Anfitrión Dollarcity"], LoginPlatforms.BackOffice, Start);
+        var gone = Record(Guid.CreateVersion7(), "gone@dollarcity.com", ["% Rol", "Supervisor"], LoginPlatforms.BackOffice, Start, "x[y");
+        var underscore = Record(Guid.CreateVersion7(), "relative@dollarcity.com", ["_Rol"], LoginPlatforms.BackOffice, Start);
+        audit.LoginRecords.AddRange(adminRole, auditor, host, approver, gone, underscore);
+        audit.LoginRecords.AddRange(Enumerable.Range(0, 22).Select(_ =>
+            Record(gone.UserId!.Value, gone.Email, ["Supervisor"], LoginPlatforms.BackOffice, Start)));
+        await audit.SaveChangesAsync();
+        using var client = await ClientAsync(app, Admin);
+
+        async Task AssertIds(string query, params LoginRecord[] expected)
+        {
+            using var response = await client.GetAsync(Path + query);
+            var body = await response.Content.ReadAsStringAsync();
+            output.WriteLine($"GET {Path}{query} -> {(int)response.StatusCode} {body}");
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var result = (await response.Content.ReadFromJsonAsync<LoginHistoryResult>())!;
+            Assert.Equal(expected.Select(record => record.Id), result.Items.Select(item => item.Id));
+        }
+
+        await AssertIds("?Platforms=WEBAPP&SortBy=user&SortOrder=asc", auditor, adminRole, host);
+        await AssertIds("?Platforms=WEBAPP&SortBy=roles&SortOrder=asc", adminRole, auditor, host);
+        await AssertIds("?Role=ADMINISTRADOR", adminRole);
+        await AssertIds("?Role=anfitrion", approver);
+        await AssertIds("?Role=aprob", approver);
+        await AssertIds("?Role=%25", gone);
+        await AssertIds("?Role=_", underscore);
+        await AssertIds("?Ip=%5B", gone);
+        await AssertIds("?User=dc-00", host);
+        await AssertIds("?User=gone%40&Ip=%5B", gone);
+        await AssertIds($"?UserIds={host.UserId}&UserIds={auditor.UserId}&Platforms=WEBAPP&SortBy=user", auditor, host);
+        await AssertIds("?Platforms=WEBAPP&SortBy=ip&SortOrder=desc&Ip=203.0.113.8", adminRole);
+        await AssertIds("?LoggedInFrom=2026-12-09&LoggedInTo=2026-12-09");
+        client.DefaultRequestHeaders.Add("x-offset", "-6");
+        await AssertIds("?LoggedInFrom=2026-12-09&LoggedInTo=2026-12-09", adminRole);
+        client.DefaultRequestHeaders.Remove("x-offset");
+        await AssertInvalidAsync(client, "?Platforms=OTHER", "platforms");
+        await AssertInvalidAsync(client, "?LoggedInFrom=2026-12-10&LoggedInTo=2026-12-01", "loggedInFrom");
+        await AssertInvalidAsync(client, "?UserIds=bad-id", "userIds");
+        await AssertInvalidAsync(client, "/user-options?query=d", "query");
+
+        var options = await client.GetFromJsonAsync<LoginHistoryUserOption[]>($"{Path}/user-options?query=dc-00");
+        Assert.Equal(new LoginHistoryUserOption(dual.Id, "DC-001", "Daniela Romero", dual.Email), Assert.Single(options!));
+        Assert.Equal(dual.Id, Assert.Single((await client.GetFromJsonAsync<LoginHistoryUserOption[]>(
+            $"{Path}/user-options?userIds={dual.Id}"))!).UserId);
+        var roles = (await client.GetFromJsonAsync<string[]>($"{Path}/role-options"))!;
+        Assert.Equal(roles.Order(StringComparer.OrdinalIgnoreCase), roles);
+        Assert.Contains("Administrador del Sistema", roles);
+        Assert.All(new[] { "Administrador de edificio", "Administrador de inquilino", "Anfitrión",
+            "Anfitrión Dollarcity", "Aprobador" }, role => Assert.Contains(role, roles));
+
+        var ids = new HashSet<Guid>();
+        for (var index = 1; index <= 3; index++)
+        {
+            var page = await ReadAsync(client, $"?Platforms=BACKOFFICE&Role=supervisor&page={index}");
+            Assert.Equal(24, page.Pagination.TotalRecords);
+            Assert.All(page.Items, item => Assert.True(ids.Add(item.Id)));
+        }
+        Assert.Equal(24, ids.Count);
+    }
+
+    [Fact]
+    public async Task Reads_first_page_with_role_filter_and_user_sort_for_ten_thousand_records()
+    {
+        var codes = new CountingWebAppUserCodeProvider();
+        await using var app = await StartAsync(codes);
+        await using var scope = app.Services.CreateAsyncScope();
+        var audit = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
+        var identity = scope.ServiceProvider.GetRequiredService<IdentityAccessDbContext>();
+        var admin = await identity.Users.SingleAsync(user => user.Email == Admin);
+        for (var batch = 0; batch < 10; batch++)
+        {
+            audit.LoginRecords.AddRange(Enumerable.Range(0, 1000).Select(index => Record(
+                batch == 0 ? admin.Id : Guid.CreateVersion7(), batch == 0 ? admin.Email : $"historic-{batch}-{index}@example.com",
+                index % 2 == 0 ? ["Administrador de edificio"] : ["Supervisor"], LoginPlatforms.BackOffice, Start)));
+            await audit.SaveChangesAsync();
+            audit.ChangeTracker.Clear();
+        }
+        using var client = await ClientAsync(app, Admin);
+        _ = await ReadAsync(client);
+
+        const string query = "?Role=admin&SortBy=user";
+        var timer = Stopwatch.StartNew();
+        using var response = await client.GetAsync(Path + query);
+        var body = await response.Content.ReadAsStringAsync();
+        timer.Stop();
+        output.WriteLine($"10,000 records: GET {Path}{query} -> {(int)response.StatusCode} in {timer.ElapsedMilliseconds} ms\n{body}");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = (await response.Content.ReadFromJsonAsync<LoginHistoryResult>())!;
+        Assert.Equal(5000, result.Pagination.TotalRecords);
+        Assert.Equal(10, result.Items.Length);
+        Assert.True(timer.Elapsed < TimeSpan.FromSeconds(2), $"First page took {timer.ElapsedMilliseconds} ms.");
+    }
+
+    [Fact]
     public async Task Denies_without_the_login_history_permission_before_validating_parameters()
     {
         await using var app = await StartAsync(new CountingWebAppUserCodeProvider());
@@ -141,6 +254,11 @@ public sealed class LoginHistoryTests(BackendFixtures fixtures, ITestOutputHelpe
 
         using var denied = await client.GetAsync($"{Path}?pageSize=20&sortBy=email");
         await AssertDeniedAsync(denied, "No tiene permiso para ver el historial de inicios de sesión.");
+        foreach (var endpoint in new[] { "/user-options?query=a", "/role-options" })
+        {
+            using var deniedOptions = await client.GetAsync(Path + endpoint);
+            await AssertDeniedAsync(deniedOptions, "No tiene permiso para ver el historial de inicios de sesión.");
+        }
         using var english = new HttpRequestMessage(HttpMethod.Get, Path);
         english.Headers.AcceptLanguage.Add(new StringWithQualityHeaderValue("en"));
         using var englishDenied = await client.SendAsync(english);
@@ -154,7 +272,7 @@ public sealed class LoginHistoryTests(BackendFixtures fixtures, ITestOutputHelpe
         BackendHost.StartAsync(fixtures.NewDatabase(),
             settings: new Dictionary<string, string?> { ["Auth:Authority"] = fixtures.Keycloak.Authority },
             useTestServer: false, mapEndpoints: app => app.MapLoginHistoryEndpoints(),
-            configureServices: services => services.AddSingleton<IWebAppUserCodeProvider>(codes));
+            configureServices: services => services.AddOptionLists().AddSingleton<IWebAppUserCodeProvider>(codes));
 
     private async Task<HttpClient> ClientAsync(WebApplication app, string email)
     {

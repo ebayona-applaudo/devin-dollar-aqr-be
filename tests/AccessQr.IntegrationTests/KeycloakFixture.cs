@@ -21,7 +21,7 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
     public const string BackofficeClient = "accessqr-backoffice";
     public const string WebAppClient = "accessqr-webapp";
     private const string RedirectUri = "http://localhost:5173/";
-    private const string WebAppRedirectUri = "http://localhost:5174/";
+    internal const string WebAppRedirectUri = "http://localhost:5174/";
 
     private readonly INetwork _network = new NetworkBuilder().Build();
     private readonly int _port = FreePort();
@@ -91,6 +91,7 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
             .WithEnvironment("ACCESSQR_SSO_SESSION_IDLE_SECONDS", "1800")
             .WithEnvironment("ACCESSQR_BACKOFFICE_URL", RedirectUri.TrimEnd('/'))
             .WithEnvironment("ACCESSQR_WEBAPP_URL", "http://localhost:5174")
+            .WithEnvironment("ACCESSQR_PASSWORD_RESET_API_URL", "http://localhost:5100")
             .WithEnvironment("ACCESSQR_MICROSOFT_BROWSER_URL", BaseUrl.ToString().TrimEnd('/'))
             .WithEnvironment("ACCESSQR_MICROSOFT_BACKCHANNEL_URL", "http://localhost:8080")
             .WithEnvironment("ACCESSQR_MICROSOFT_CLIENT_SECRET", RandomNumberGenerator.GetHexString(32))
@@ -173,7 +174,8 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
 
     internal async Task<SignInAttempt> SignInAsync(KeycloakBrowser browser, string email, string password,
         string? otpSecret, string? idpHint = null, string clientId = BackofficeClient,
-        Func<BrowserStep, Dictionary<string, string>>? handleChallenge = null)
+        Func<BrowserStep, Dictionary<string, string>>? handleChallenge = null,
+        Func<BrowserStep, Task<BrowserStep>>? handleRequiredAction = null)
     {
         var redirectUri = string.Equals(clientId, WebAppClient, StringComparison.Ordinal)
             ? WebAppRedirectUri
@@ -186,6 +188,8 @@ public sealed partial class KeycloakFixture : IAsyncDisposable
             step = await browser.SubmitAsync(step, handleChallenge(step), redirectUri);
         else if (step.Code is null && otpSecret is not null && step.Page.Contains("name=\"otp\"", StringComparison.Ordinal))
             step = await browser.SubmitAsync(step, new() { ["otp"] = Totp(otpSecret) }, redirectUri);
+        if (step.Code is null && handleRequiredAction is not null)
+            step = await handleRequiredAction(step);
         if (step.Code is null)
             return new SignInAttempt(null, step.Page);
 

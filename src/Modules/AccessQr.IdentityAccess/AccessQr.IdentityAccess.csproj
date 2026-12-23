@@ -4,5 +4,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../AccessQr.SharedKernel/AccessQr.SharedKernel.csproj" />
+    <ProjectReference Include="../AccessQr.Notifications/AccessQr.Notifications.csproj" />
+    <PackageReference Include="WolverineFx.EntityFrameworkCore" />
   </ItemGroup>
 </Project>

@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <root>
+  <data name="SYNC_IN_PROGRESS" xml:space="preserve"><value>A synchronization is in progress. Wait for it to finish before trying again.</value></data>
+  <data name="HIKCENTRAL_UNEXPECTED_ERROR" xml:space="preserve"><value>Error during synchronization. Contact the administrator.</value></data>
   <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
@@ -30,6 +32,7 @@
   <data name="CONFLICT" xml:space="preserve"><value>The request conflicts with the current state.</value></data>
   <data name="INTERNAL_ERROR" xml:space="preserve"><value>An unexpected error occurred.</value></data>
   <data name="REQUEST_ERROR" xml:space="preserve"><value>The request could not be processed.</value></data>
+  <data name="RATE_LIMIT_EXCEEDED" xml:space="preserve"><value>Too many requests. Please try again later.</value></data>
   <data name="VISIT_FORM_NAME_REQUIRED" xml:space="preserve"><value>This field is required</value></data>
   <data name="VISIT_FORM_NAME_TOO_LONG" xml:space="preserve"><value>The name cannot exceed 100 characters.</value></data>
   <data name="VISIT_FORM_DUPLICATE_NAME" xml:space="preserve"><value>A field with this name already exists</value></data>
@@ -45,4 +48,12 @@
   <data name="USER_ALREADY_PRINCIPAL_FOR_BUILDING" xml:space="preserve"><value>The principal administrator cannot also be a secondary administrator.</value></data>
   <data name="DUPLICATE_BUILDING_ADMIN" xml:space="preserve"><value>The secondary administrator is already selected.</value></data>
   <data name="BUILDING_ADMIN_LIMIT" xml:space="preserve"><value>A building allows a maximum of {0} administrators.</value></data>
+  <data name="LINK_USED" xml:space="preserve"><value>This link has already been used</value></data>
+  <data name="LINK_EXPIRED" xml:space="preserve"><value>The access link has expired</value></data>
+  <data name="LINK_INVALID" xml:space="preserve"><value>The access link is invalid. Please request a new one.</value></data>
+  <data name="ACCOUNT_LOCKED" xml:space="preserve"><value>Your account has been temporarily locked for security. Please contact your administrator.</value></data>
+  <data name="PASSWORD_MISMATCH" xml:space="preserve"><value>The passwords do not match. Check that both fields are identical.</value></data>
+  <data name="PASSWORD_REUSED" xml:space="preserve"><value>Your new password cannot be the same as a previously used password. Enter a different one.</value></data>
+  <data name="PASSWORD_BANNED_WORD" xml:space="preserve"><value>The password contains a prohibited word. Please choose a different password.</value></data>
+  <data name="PASSWORD_POLICY" xml:space="preserve"><value>The password does not meet the security requirements. Check the criteria above.</value></data>
 </root>

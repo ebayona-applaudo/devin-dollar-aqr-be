@@ -72,8 +72,8 @@ public sealed class LoginHistoryUserLookup(
 
         var userIds = queries.Select(q => q.UserId).Distinct().ToArray();
         var users = await db.Users.AsNoTracking()
-            .Where(u => userIds.Contains(u.Id))
-            .Select(u => new { u.Id, u.BusinessCode, u.GivenName, u.Surname })
+            .Where(u => EF.Parameter(userIds).Contains(u.Id))
+            .Select(u => new { u.Id, u.BusinessCode, u.GivenName, u.Surname, u.Email })
             .ToDictionaryAsync(u => u.Id, cancellationToken);
 
         var webAppCodesByUser = new Dictionary<Guid, List<string>>();
@@ -115,7 +115,7 @@ public sealed class LoginHistoryUserLookup(
             var displayName = $"{user.GivenName} {user.Surname}".Trim();
             webAppCodesByUser.TryGetValue(query.UserId, out var webAppCodes);
             var code = LoginUserCodeSelector.SelectCode(query.Platform, user.BusinessCode, webAppCodes, query.StoredEmail);
-            result[key] = new LoginHistoryUserInfo(code, displayName, query.StoredEmail);
+            result[key] = new LoginHistoryUserInfo(code == query.StoredEmail ? string.Empty : code, displayName, user.Email);
         }
 
         return result;

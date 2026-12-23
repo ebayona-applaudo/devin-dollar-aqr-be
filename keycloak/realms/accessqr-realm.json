@@ -434,7 +434,8 @@
       "clientRoles": {
         "realm-management": [
           "view-events",
-          "view-users"
+          "view-users",
+          "manage-users"
         ]
       }
     }
@@ -445,7 +446,8 @@
         "client": "accessqr-backend",
         "roles": [
           "view-events",
-          "view-users"
+          "view-users",
+          "manage-users"
         ]
       }
     ]
