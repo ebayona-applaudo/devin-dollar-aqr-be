@@ -13,6 +13,8 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
     public DbSet<HikCentralProfile> HikCentralProfiles => Set<HikCentralProfile>();
     public DbSet<ProfileApprover> ProfileApprovers => Set<ProfileApprover>();
     internal DbSet<ApproverAccount> ApproverAccounts => Set<ApproverAccount>();
+    public DbSet<Area> Areas => Set<Area>();
+    public DbSet<ProfileArea> ProfileAreas => Set<ProfileArea>();
     public DbSet<HikCentralExemptProfileName> HikCentralExemptProfileNames => Set<HikCentralExemptProfileName>();
     public DbSet<HikCentralProfileSyncRun> HikCentralProfileSyncRuns => Set<HikCentralProfileSyncRun>();
     public DbSet<Building> Buildings => Set<Building>();
@@ -63,6 +65,17 @@ public sealed class CatalogsDbContext(DbContextOptions<CatalogsDbContext> option
         approver.HasIndex(row => new { row.ProfileId, row.Role }).IsUnique();
         approver.HasOne<HikCentralProfile>().WithMany().HasForeignKey(row => row.ProfileId);
         approver.HasIndex(row => row.UserId);
+
+        var area = modelBuilder.Entity<Area>();
+        area.Property(row => row.Id).ValueGeneratedNever();
+        area.Property(row => row.Name).HasMaxLength(Area.MaxNameLength).UseCollation(ListQuery.TextCollation);
+        area.HasIndex(row => row.Name).IsUnique();
+        var profileArea = modelBuilder.Entity<ProfileArea>();
+        profileArea.HasKey(row => new { row.ProfileId, row.AreaId });
+        profileArea.HasOne<HikCentralProfile>().WithMany().HasForeignKey(row => row.ProfileId)
+            .OnDelete(DeleteBehavior.NoAction);
+        profileArea.HasOne<Area>().WithMany().HasForeignKey(row => row.AreaId)
+            .OnDelete(DeleteBehavior.NoAction);
 
         var exemptName = modelBuilder.Entity<HikCentralExemptProfileName>();
         exemptName.Property(row => row.Name).HasMaxLength(32).UseCollation("Latin1_General_100_CI_AS");

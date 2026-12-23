@@ -50,6 +50,7 @@ Supply values via user secrets (`dotnet user-secrets set <key> <value> --project
 | API | `Keycloak:ClientId`, `Keycloak:ClientSecret` | Blank |
 | API | `Auth:Authority`, `Auth:Audience`, `Auth:RequireHttpsMetadata` | AppHost injects the `accessqr` realm address; audience `accessqr-api`; HTTPS metadata required outside Development |
 | API | `Seed:Path` | `seed/accessqr-seed.json`; loaded at every Development start after the migrations |
+| API | `Areas:SeedFile` | `seed/areas.json` relative to the API binary by default, or an absolute path; loaded at every API start |
 
 The API's `appsettings.json` defines the non-secret policy defaults. Refresh tokens are capped by the maximum Keycloak session (8 hours, 30 minutes idle): the `accessqr` realm leaves the client-session lifespan at 0, which Keycloak resolves to the SSO session limits.
 

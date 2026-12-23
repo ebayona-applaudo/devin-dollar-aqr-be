@@ -21,6 +21,7 @@ using AccessQr.Notifications.Persistence;
 using AccessQr.People.Persistence;
 using AccessQr.SharedKernel.Audit;
 using AccessQr.SharedKernel.Csv;
+using AccessQr.SharedKernel.Options;
 using AccessQr.SharedKernel.Persistence;
 using AccessQr.SharedKernel.Time;
 using AccessQr.SharedKernel.Validation;
@@ -182,6 +183,10 @@ public static class Infrastructure
         builder.Services.AddModuleDbContext<AuditDbContext>(connectionString, AuditDbContext.Schema);
         builder.Services.AddModuleDbContext<IdentityAccessDbContext>(connectionString, IdentityAccessDbContext.Schema);
         builder.Services.AddModuleDbContext<CatalogsDbContext>(connectionString, CatalogsDbContext.Schema);
+        builder.Services.AddHostedService<AreaSeedStartup>();
+        builder.Services.AddScoped<ListAreas>();
+        builder.Services.AddScoped<GetProfileAreas>();
+        builder.Services.AddScoped<IOptionListProvider, AreaOptionListProvider>();
         builder.Services.AddScoped<GetVisitFormConfiguration>();
         builder.Services.AddScoped<ListHikCentralProfiles>();
         builder.Services.AddScoped<ProfileApproverAssignments>();

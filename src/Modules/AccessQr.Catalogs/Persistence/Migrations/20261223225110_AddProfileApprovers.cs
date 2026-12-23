@@ -61,6 +61,7 @@ namespace AccessQr.Catalogs.Persistence.Migrations
             migrationBuilder.DropTable(
                 name: "ProfileApprovers",
                 schema: "catalogs");
+
             migrationBuilder.DropColumn(
                 name: "ApproversUpdatedAt",
                 schema: "catalogs",
