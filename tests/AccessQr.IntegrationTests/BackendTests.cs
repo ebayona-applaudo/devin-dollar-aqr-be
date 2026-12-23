@@ -140,7 +140,7 @@ public sealed class BackendTests(BackendFixtures sql)
         Assert.Equal("ANF-001", await codes.NextAsync(BusinessCodeKind.ExternalHost));
         Assert.Equal("ED-006", await codes.NextAsync(BusinessCodeKind.Building));
         Assert.Equal($"{1001 + seededUserCodes}", await codes.NextAsync(BusinessCodeKind.BackofficeUser));
-        Assert.Equal("ADM-001", await codes.NextAsync(BusinessCodeKind.BuildingAdministrator));
+        Assert.Equal("ADM-004", await codes.NextAsync(BusinessCodeKind.BuildingAdministrator));
         Assert.Equal("SOL-2026-001", await codes.NextAsync(BusinessCodeKind.Request, createdAt));
         Assert.Equal("SOL-2027-002", await codes.NextAsync(BusinessCodeKind.Request, createdAt.AddMinutes(1)));
     }

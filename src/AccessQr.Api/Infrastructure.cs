@@ -275,6 +275,7 @@ public static class Infrastructure
         await BuildingSeed.ApplyAsync(scope.ServiceProvider.GetRequiredService<CatalogsDbContext>(),
             scope.ServiceProvider.GetRequiredService<IAuditWriter>(),
             scope.ServiceProvider.GetRequiredService<IUtcClock>(), cancellationToken);
+        await BuildingAdministratorSeed.ApplyAsync(scope.ServiceProvider, cancellationToken);
     }
 
     internal static async Task SeedDevelopmentCatalogAsync(this IServiceProvider services, CancellationToken cancellationToken = default)

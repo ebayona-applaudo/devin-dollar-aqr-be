@@ -46,6 +46,14 @@
   <data name="EXPORT_TOO_LARGE" xml:space="preserve"><value>The export exceeds the maximum number of records allowed. Apply more filters and try again.</value></data>
   <data name="LOGIN_HISTORY_EXPORT_TOO_LARGE" xml:space="preserve"><value>The result exceeds the maximum allowed for export. Apply more filters.</value></data>
   <data name="EXPORT_TIMEOUT" xml:space="preserve"><value>The export took too long. Apply more filters and try again.</value></data>
+  <data name="QUERY_TOO_SHORT" xml:space="preserve"><value>Enter at least two characters.</value></data>
+  <data name="AD_EMPLOYEE_NOT_FOUND" xml:space="preserve"><value>Employee not found in the corporate directory. Check the email and try again.</value></data>
+  <data name="AD_SERVICE_UNAVAILABLE" xml:space="preserve"><value>Unable to search the directory. Please try again later.</value></data>
+  <data name="AD_TIMEOUT" xml:space="preserve"><value>Unable to search the directory. Please try again later.</value></data>
+  <data name="BUILDING_HAS_NO_PRINCIPAL_ADMIN" xml:space="preserve"><value>Select a principal administrator before adding secondary administrators.</value></data>
+  <data name="USER_ALREADY_PRINCIPAL_FOR_BUILDING" xml:space="preserve"><value>The principal administrator cannot also be a secondary administrator.</value></data>
+  <data name="DUPLICATE_BUILDING_ADMIN" xml:space="preserve"><value>The secondary administrator is already selected.</value></data>
+  <data name="BUILDING_ADMIN_LIMIT" xml:space="preserve"><value>A building allows a maximum of {0} administrators.</value></data>
   <data name="LINK_USED" xml:space="preserve"><value>This link has already been used</value></data>
   <data name="LINK_EXPIRED" xml:space="preserve"><value>The access link has expired</value></data>
   <data name="LINK_INVALID" xml:space="preserve"><value>The access link is invalid. Please request a new one.</value></data>

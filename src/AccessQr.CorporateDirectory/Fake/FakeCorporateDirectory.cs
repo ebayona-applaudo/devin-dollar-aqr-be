@@ -25,7 +25,8 @@ public sealed class FakeCorporateDirectory(IReadOnlyList<DirectoryUser> seed) : 
         _enabledOverrides[user.Id] = enabled;
     }
 
-    public Task<DirectorySearchResult> SearchAsync(string query, CancellationToken cancellationToken = default)
+    public Task<DirectorySearchResult> SearchAsync(string query, Func<DirectoryUser, bool>? eligibility = null,
+        CancellationToken cancellationToken = default)
     {
         if (!DirectorySearch.TryNormalize(query, out var text))
             return Task.FromResult<DirectorySearchResult>(new DirectorySearchResult.QueryTooShort());
@@ -36,7 +37,8 @@ public sealed class FakeCorporateDirectory(IReadOnlyList<DirectoryUser> seed) : 
             user.DisplayName.Contains(text, StringComparison.OrdinalIgnoreCase) ||
             (user.Mail?.StartsWith(text, StringComparison.OrdinalIgnoreCase) ?? false) ||
             user.UserPrincipalName.StartsWith(text, StringComparison.OrdinalIgnoreCase));
-        return Task.FromResult<DirectorySearchResult>(new DirectorySearchResult.Found(DirectorySearch.Order(matches)));
+        return Task.FromResult<DirectorySearchResult>(new DirectorySearchResult.Found(
+            DirectorySearch.Order(eligibility is null ? matches : matches.Where(eligibility))));
     }
 
     public Task<DirectoryLookupResult> FindByEmailAsync(string email, CancellationToken cancellationToken = default)

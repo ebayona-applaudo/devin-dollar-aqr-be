@@ -65,6 +65,27 @@ public sealed class GraphCorporateDirectoryTests
     }
 
     [Fact]
+    public async Task Eligible_search_reads_past_an_ineligible_page_and_stops_at_the_result_limit()
+    {
+        const string next = "https://graph.microsoft.com/v1.0/users?$skiptoken=next";
+        const string unused = "https://graph.microsoft.com/v1.0/users?$skiptoken=unused";
+        var disabled = Enumerable.Range(1, 20).Select(number => User(number, false)).ToArray();
+        var eligible = Enumerable.Range(21, 20).Select(number => User(number, true)).ToArray();
+        using var directory = Create(request => request.RequestUri!.AbsoluteUri == next
+            ? Json(new Dictionary<string, object> { ["value"] = eligible, ["@odata.nextLink"] = unused })
+            : Json(new Dictionary<string, object> { ["value"] = disabled, ["@odata.nextLink"] = next }));
+
+        var found = Assert.IsType<DirectorySearchResult.Found>(
+            await directory.SearchAsync("employee", user => user.AccountEnabled));
+
+        Assert.Equal(eligible, found.Users);
+        Assert.Equal(2, _requests.Count(request => request.RequestUri!.Host == "graph.microsoft.com"));
+
+        static DirectoryUser User(int number, bool enabled) => new(number.ToString(), $"Employee {number:D2}", null,
+            null, null, $"employee{number}@dollarcity.com", null, enabled);
+    }
+
+    [Fact]
     public async Task Search_shorter_than_two_characters_sends_no_request()
     {
         using var directory = Create(_ => Users(DisabledUser));
@@ -130,6 +151,19 @@ public sealed class GraphCorporateDirectoryTests
         Assert.Contains(" or userPrincipalName in ('user1@dollarcity.com',", filters[0]);
     }
 
+    [Fact]
+    public async Task Batch_lookup_keeps_twenty_addresses_within_the_filter_expression_limit()
+    {
+        var emails = Enumerable.Range(1, 20).Select(number => $"user{number}@dollarcity.com").ToArray();
+        using var directory = Create(_ => Users());
+
+        Assert.IsType<DirectoryBatchLookupResult.Found>(await directory.FindByEmailsAsync(emails));
+
+        var comparisons = _requests.Where(request => request.RequestUri!.Host == "graph.microsoft.com")
+            .Select(request => Query(request)["$filter"].Count(character => character == '\'') / 2);
+        Assert.Equal(new[] { 14, 14, 12 }, comparisons);
+    }
+
     public static TheoryData<string> UnreachableFailures => ["users-503", "token-503", "refused"];
 
     [Theory]
@@ -177,7 +211,7 @@ public sealed class GraphCorporateDirectoryTests
         using var cancellation = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => directory.SearchAsync("andrés", cancellation.Token));
+            () => directory.SearchAsync("andrés", cancellationToken: cancellation.Token));
     }
 
     [Fact]
